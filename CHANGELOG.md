@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Pricing refresh (#265): model names and prices out of shape in LiteLLM's list are skipped, and a zero no longer replaces a price.
+
 ### Security
 
 - `callback-server` reads its token from `AGENTLOOM_CALLBACK_TOKEN` (#251), so the secret need not show in the process list or a pod spec; `--token` still works and wins when both are set.

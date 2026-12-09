@@ -6,7 +6,8 @@ Prices come from LiteLLM's `model_prices_and_context_window.json` (MIT), fetched
 `--source` names a local copy. The OpenAI, Anthropic and Gemini entries it lists are updated,
 and the text models the table lacks are added at the end of their section. Nothing is removed,
 so local models stay as they are, and an entry whose key line ends in `# pinned` keeps its
-prices. The table is rewritten as text, so its comments and order survive, and only when a
+prices; an entry whose name or prices are out of shape is skipped, and a zero never replaces a
+price. The table is rewritten as text, so its comments and order survive, and only when a
 price changes; `--changes` then gets the changes as Markdown. Run weekly by
 `.github/workflows/pricing-update.yml`, which opens a pull request with them.
 """
@@ -16,11 +17,13 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import math
 import re
 import sys
 import urllib.request
 from decimal import Decimal
 from pathlib import Path
+from typing import TypeGuard
 
 SOURCE_URL = (
     "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
@@ -30,12 +33,15 @@ TABLE = Path(__file__).resolve().parent.parent / "src" / "agentloom" / "provider
 SECTIONS = {"openai": "OpenAI", "anthropic": "Anthropic", "gemini": "Google Gemini"}
 EMBEDDINGS = "Embeddings"
 MODES = {"chat", "responses", "embedding"}
-# Never added: no text in and out, a moving alias or an experiment, a fine-tune (its id holds a
-# colon), or open weights, which a prefix match would price when they run locally
+# Never added: no text in and out, a moving alias or an experiment, or open weights, which a
+# prefix match would price when they run locally
 SKIP = re.compile(
     r"audio|realtime|tts|transcribe|search|image|computer-use|robotics|lyria|customtools"
-    r"|-latest$|-exp-|experimental|learnlm|^ft:|gemma"
+    r"|-latest$|-exp-|experimental|learnlm|gemma"
 )
+# A model id as the table writes it; any other name (a fine-tune's holds a colon) is left out,
+# as it could break the table's YAML or the pull request's Markdown
+NAME = re.compile(r"[a-z0-9][a-z0-9._-]*")
 DATE = re.compile(r"-(\d{4}-\d{2}-\d{2}|\d{8}|\d{4})$")
 HEADER = re.compile(r"^(# Model pricing \(USD per 1K tokens\)) — .*$")
 SECTION = re.compile(r"^# --- (.+?)(?: \(.*\))? ---")  # "Embeddings (output: 0.0)" -> "Embeddings"
@@ -58,15 +64,15 @@ def vendor_prices(source: dict[str, object]) -> Found:
             continue
         name = key.removeprefix("gemini/") if provider == "gemini" else key
         embedding = entry["mode"] == "embedding"
-        if "/" in name or "input_cost_per_token" not in entry:
-            continue
-        if not embedding and "output_cost_per_token" not in entry:
-            continue
-        # The base fields are Gemini Pro's <=200K tier; the tiers above it are left out
-        prices = (
-            _per_1k(entry["input_cost_per_token"]),
-            _per_1k(entry.get("output_cost_per_token")),
+        # The base fields are Gemini Pro's <=200K tier, the tiers above it left out; an embedding
+        # has no output price
+        costs = (
+            entry.get("input_cost_per_token"),
+            entry.get("output_cost_per_token", 0 if embedding else None),
         )
+        if not NAME.fullmatch(name) or not (_is_price(costs[0]) and _is_price(costs[1])):
+            continue
+        prices = (_per_1k(costs[0]), _per_1k(costs[1]))
         if key.startswith("gemini/") or name not in found:  # AI Studio's own entry wins
             found[name] = (EMBEDDINGS if embedding else SECTIONS[str(provider)], prices)
     return found
@@ -82,8 +88,9 @@ def update(text: str, found: Found, today: datetime.date) -> tuple[str, str]:
     for i, line in enumerate(lines):
         if match := SECTION.match(line):
             section = match[1]
+        elif section and line.startswith("  "):
+            ends[section] = i + 1
         elif (match := KEY.match(line)) and section:
-            ends[section] = i + 3
             seen.add(match[1])
             if match[1] in found and "pinned" not in (match[2] or ""):
                 _refresh(lines, i, match[1], found[match[1]][1], changed)
@@ -112,7 +119,7 @@ def _refresh(lines: list[str], i: int, key: str, prices: Prices, changed: list[R
         match = PRICE.match(lines[j]) if j < len(lines) else None
         if match is None or match[2] != field:
             raise SystemExit(f"pricing table line {j + 1}: expected '{field}:' under '{key}'")
-        if Decimal(match[3]) == price:
+        if Decimal(match[3]) == price or price == 0:  # a zero is a free tier, never a new price
             cells.append(match[3])
         else:
             cells.append(f"{match[3]} → {_fmt(price)}")
@@ -130,9 +137,19 @@ def _wanted(name: str, found: Found) -> bool:
     return alias == name or alias not in found or found[alias][1] != found[name][1]
 
 
-def _per_1k(price: float | None) -> Decimal:
+def _is_price(value: object) -> TypeGuard[float]:
+    """Whether *value* is a per-token price: a finite number, zero or above, and no bool."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value >= 0
+    )
+
+
+def _per_1k(price: float) -> Decimal:
     """A per-token price as a per-1K one, exactly (no float rounding)."""
-    return Decimal(repr(float(price or 0))) * 1000
+    return Decimal(repr(float(price))) * 1000
 
 
 def _fmt(price: Decimal) -> str:
