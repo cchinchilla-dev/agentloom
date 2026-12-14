@@ -8,7 +8,7 @@
   </a>
 </p>
 <p align="center">
-  <strong>Deterministic LLM workflow orchestration with native observability, resilience, and cost control.</strong>
+  <strong>You declare the graph; the LLM only fills in the text. Retries, budgets, checkpoints and OpenTelemetry traces come built in.</strong>
 </p>
 
 <p align="center">
