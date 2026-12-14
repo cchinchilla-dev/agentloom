@@ -7,11 +7,11 @@ section: "Start"
 
 # AgentLoom
 
-Deterministic LLM workflow orchestration with native observability, resilience, and cost control.
+You declare the graph; the LLM only fills in the text. Retries, budgets, checkpoints and OpenTelemetry traces come built in.
 
 <!-- cards -->
 
-- **DAG-based workflows** — Define workflows as directed acyclic graphs in YAML or Python. Steps, dependencies and routing are declared upfront: the LLM generates text, not control flow.
+- **DAG-based workflows** — Define workflows as directed acyclic graphs in YAML or Python.
 - **Native observability** — OpenTelemetry traces and Prometheus metrics for every step, and a Grafana dashboard to read them. No external SaaS required.
 - **Built-in resilience** — Retries with backoff, timeouts, and a circuit breaker and rate limiter per provider. Checkpoints let a failed or paused run resume where it left off.
 - **Cost control** — Tokens and cost tracked for every step, and a budget per workflow: once `budget_usd` is spent, no further step starts.
