@@ -22,6 +22,8 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
+          version: latest-known
+          require-checksums: true
           enable-cache: true
       - run: uv sync --group dev
       - run: uv run ruff check src/ tests/
@@ -51,6 +53,8 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
+          version: latest-known
+          require-checksums: true
           enable-cache: true
           python-version: ${{ matrix.python-version }}
       - run: uv sync --group dev --all-extras
@@ -81,6 +85,8 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
+          version: latest-known
+          require-checksums: true
           enable-cache: true
           python-version: "3.11"
       # The lowest versions pyproject.toml allows, not the lock's: each minimum must hold
@@ -113,8 +119,14 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
+          version: latest-known
+          require-checksums: true
           enable-cache: true
-      - run: uv build
+      # As release.yml builds: the build backend from uv.lock, with hashes
+      - name: Build
+        run: |
+          uv export --locked --only-group build --no-emit-project -q -o "$RUNNER_TEMP/build-constraints.txt"
+          uv build --build-constraints "$RUNNER_TEMP/build-constraints.txt" --require-hashes
       # What release.yml checks before it publishes, on every change
       - run: scripts/check_dist.sh dist
 

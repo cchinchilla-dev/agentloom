@@ -53,6 +53,7 @@ dev = [
     "types-pyyaml>=6.0.12.20250915",
     "zizmor>=1.32",
 ]
+build = ["hatchling"]
 
 [project.scripts]
 agentloom = "agentloom.cli.main:app"

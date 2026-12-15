@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Circuit recovery (#276): a stream that is refused, throttled or cancelled gives back only its own test call, so a recovering provider no longer gets several at once.
 - Keyword arguments an adapter does not take (#276): they raise `UnsupportedParameterError`, also a `TypeError`, no longer count against the provider's circuit breaker, and fail as permanent once no provider takes them.
 
+### Security
+
+- Packages built from the lock (#277): CI and the release build the wheel and the sdist with the hatchling `uv.lock` pins, checked against its hashes; the release stores them before `scripts/check_dist.sh` installs anything from PyPI; and the workflows that set up uv install the newest one whose checksum their pinned `setup-uv` carries.
+
 ## [0.5.1] - 2026-12-22
 
 ### Changed
