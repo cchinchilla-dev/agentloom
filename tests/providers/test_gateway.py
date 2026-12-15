@@ -31,6 +31,7 @@ from agentloom.providers.gateway import ProviderGateway
 from agentloom.providers.ollama import OllamaProvider
 from agentloom.providers.openai import OpenAIProvider
 from agentloom.resilience.circuit_breaker import CircuitBreaker, CircuitState
+from agentloom.resilience.retry import is_retryable_exception
 from tests.conftest import MockProvider
 
 
@@ -1481,6 +1482,79 @@ class TestAStaleRecordingIsNoProviderFault:
 
         assert cb.state == CircuitState.HALF_OPEN
         assert cb._half_open_calls == 0
+
+
+async def _call_with_top_k(gateway: ProviderGateway, method: str) -> Any:
+    if method == "embed":
+        return await gateway.embed(inputs=["hi"], model="text-embedding-3-small", top_k=40)
+    return await getattr(gateway, method)(messages=_HI, model="gpt-4o-mini", top_k=40)
+
+
+async def _rejected_call(gateway: ProviderGateway, method: str) -> UnsupportedRequestError:
+    with pytest.raises(UnsupportedRequestError) as exc_info:
+        await _call_with_top_k(gateway, method)
+    return exc_info.value
+
+
+class TestARejectedKwargIsNoProviderFault:
+    """``top_k``, which the OpenAI adapter does not take, is refused before any request."""
+
+    @respx.mock
+    @pytest.mark.parametrize("method", ["complete", "stream", "embed"])
+    async def test_a_rejected_kwarg_does_not_count_against_the_breaker(self, method: str) -> None:
+        route = respx.route(host="api.openai.com").mock(return_value=httpx.Response(500))
+        gateway = ProviderGateway()
+        gateway.register(OpenAIProvider(api_key="dummy-key"), circuit_fail_threshold=2)
+        cb = gateway._providers[0].circuit_breaker
+
+        # One call past the threshold: it would meet an open circuit if the first two counted.
+        for _ in range(3):
+            await _rejected_call(gateway, method)
+
+        assert cb.failure_count == 0
+        assert cb.state == CircuitState.CLOSED
+        assert not route.called
+        await gateway.close()
+
+    @respx.mock
+    @pytest.mark.parametrize("method", ["complete", "stream", "embed"])
+    async def test_a_rejected_kwarg_gives_back_the_half_open_slot(self, method: str) -> None:
+        gateway = ProviderGateway()
+        gateway.register(OpenAIProvider(api_key="dummy-key"))
+        cb = _half_open(gateway)
+
+        await _rejected_call(gateway, method)
+
+        assert cb.state == CircuitState.HALF_OPEN
+        assert cb._half_open_calls == 0
+        await gateway.close()
+
+    @respx.mock
+    @pytest.mark.parametrize("method", ["complete", "stream", "embed"])
+    async def test_a_kwarg_no_candidate_takes_fails_as_permanent(self, method: str) -> None:
+        gateway = ProviderGateway()
+        gateway.register(OpenAIProvider(api_key="dummy-key"))
+
+        err = await _rejected_call(gateway, method)
+
+        assert f"Unsupported parameters for openai.{method}: ['top_k']" in str(err)
+        assert is_retryable_exception(err, [429, 500, 502, 503, 504]) is False
+        await gateway.close()
+
+    @respx.mock
+    @pytest.mark.parametrize("method", ["complete", "stream", "embed"])
+    async def test_a_rejected_kwarg_falls_back_to_the_next_candidate(self, method: str) -> None:
+        gateway = ProviderGateway()
+        gateway.register(OpenAIProvider(api_key="dummy-key"), circuit_fail_threshold=1)
+        gateway.register(_Scripted("next"), priority=1)
+        cb = gateway._providers[0].circuit_breaker
+
+        response = await _call_with_top_k(gateway, method)
+
+        assert response.provider == "next"
+        assert cb.failure_count == 0
+        assert cb.state == CircuitState.CLOSED
+        await gateway.close()
 
 
 class TestARequestOverTheTokenLimit:

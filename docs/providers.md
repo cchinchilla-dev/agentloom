@@ -195,6 +195,7 @@ config:
 | No answer: a refused connection, a timeout, on a stream too | `ProviderError`, without a status | Yes. |
 | A 200 whose body isn't JSON | `ProviderError`, without a status | Yes. |
 | An attachment it can't take | `UnsupportedRequestError`, before any request | No, once no provider can take it. See [Attachments](llm-calls.md#attachments). |
+| A keyword argument it doesn't take | `UnsupportedParameterError`, also a `TypeError`, before any request; through the gateway, `UnsupportedRequestError` once no provider takes it | No. |
 
 When every provider fails, the gateway's error keeps a status only if they all returned the same one. [What is retried](reliability.md#what-is-retried) covers the rest.
 

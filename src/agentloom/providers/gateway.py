@@ -656,7 +656,9 @@ class ProviderGateway:
 
         Providers that raise ``NotImplementedError`` (Anthropic) are
         skipped cleanly — they don't count as failures against the
-        circuit breaker or the retry budget.
+        circuit breaker or the retry budget. Nor does an
+        ``UnsupportedRequestError``, such as a keyword argument the
+        adapter does not take.
         """
         step_id: str | None = kwargs.pop("step_id", None)
         candidates = self._get_candidates(model)
@@ -718,7 +720,13 @@ class ProviderGateway:
                     return result
 
                 response = await entry.circuit_breaker.call(
-                    _call, exclude=(RateLimitError, NotImplementedError, RecordingMismatchError)
+                    _call,
+                    exclude=(
+                        RateLimitError,
+                        NotImplementedError,
+                        UnsupportedRequestError,
+                        RecordingMismatchError,
+                    ),
                 )
                 if entry.rate_limiter and response.usage.prompt_tokens:
                     await entry.rate_limiter.consume_response_tokens(response.usage.prompt_tokens)

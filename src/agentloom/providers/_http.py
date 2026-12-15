@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from agentloom.exceptions import ProviderError, RateLimitError
+from agentloom.exceptions import ProviderError, RateLimitError, UnsupportedParameterError
 
 # Bookkeeping kwargs a caller may pass to any adapter: ignored, neither rejected nor sent.
 _PASSTHROUGH_KWARGS = frozenset({"step_id"})
@@ -91,11 +91,12 @@ def validate_extra_kwargs(
     kwargs: dict[str, Any],
     allowlist: frozenset[str],
 ) -> dict[str, Any]:
-    """Return only the allowlisted keys; raise on anything unknown."""
+    """Return only the allowlisted keys; raise ``UnsupportedParameterError`` on anything unknown."""
     unknown = set(kwargs) - allowlist - _PASSTHROUGH_KWARGS
     if unknown:
-        raise TypeError(
+        raise UnsupportedParameterError(
+            provider,
             f"Unsupported parameters for {provider}.{method}: {sorted(unknown)}. "
-            f"Allowed extras: {sorted(allowlist)}"
+            f"Allowed extras: {sorted(allowlist)}",
         )
     return {k: v for k, v in kwargs.items() if k in allowlist}
