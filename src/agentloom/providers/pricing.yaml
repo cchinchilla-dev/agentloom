@@ -1,4 +1,4 @@
-# Model pricing (USD per 1K tokens) — updated 2026-12-09.
+# Model pricing (USD per 1K tokens) — updated 2026-12-15.
 # Override with AGENTLOOM_PRICING_FILE=/path/to/your.yaml.
 #
 # scripts/update_pricing.py refreshes the OpenAI, Anthropic and Gemini entries
@@ -204,6 +204,9 @@ gpt-6.2-sol:
 gpt-6.2-sol-healthcare:
   input: 0.00200
   output: 0.01000
+gpt-6.3-astra:
+  input: 0.00800
+  output: 0.04000
 
 # --- Anthropic ---
 # A dated id with no entry of its own (``claude-opus-4-6-<date>``) prices as its undated key.
