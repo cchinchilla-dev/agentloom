@@ -118,6 +118,16 @@ async def test_anthropic_stream_reports_its_request_id() -> None:
 
 
 @respx.mock
+async def test_anthropic_meta_has_no_seed() -> None:
+    reply = {"content": [{"type": "text", "text": "Hi"}], "model": "claude-haiku-4-5"}
+    respx.post(ANTHROPIC).mock(return_value=httpx.Response(200, json=reply))
+    meta = await _meta(
+        _keyed(AnthropicProvider), "claude-haiku-4-5", False, temperature=0.3, seed=7
+    )
+    assert meta == {"temperature": 0.3}
+
+
+@respx.mock
 async def test_gemini_reports_its_model_version_and_response_id() -> None:
     respx.post(url__regex=GEMINI).mock(return_value=httpx.Response(200, json=GEMINI_REPLY))
     sampling = {"temperature": 0.4, "top_p": 0.7, "seed": 5}

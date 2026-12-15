@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 import httpx
@@ -475,6 +476,61 @@ class TestMaxTokensWithThinking:
         provider = AnthropicProvider(api_key="dummy-key")
         await provider.complete(_HI, _CLAUDE)
         assert json.loads(route.calls[0].request.content)["max_tokens"] == 4096
+        await provider.close()
+
+
+class TestSeed:
+    """The Messages API has no seed: the adapter takes one and leaves it out of the request."""
+
+    @respx.mock
+    async def test_a_seed_is_taken_and_not_sent(self) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        await provider.complete(_HI, _CLAUDE, seed=42, top_p=0.9)
+        body = json.loads(route.calls[0].request.content)
+        assert "seed" not in body
+        assert body["top_p"] == 0.9
+        await provider.close()
+
+    @respx.mock
+    async def test_a_streamed_seed_is_taken_and_not_sent(self) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(return_value=httpx.Response(200, content=b""))
+        provider = AnthropicProvider(api_key="dummy-key")
+        sr = await provider.stream(_HI, _CLAUDE, seed=42)
+        [c async for c in sr]
+        assert "seed" not in json.loads(route.calls[0].request.content)
+        await provider.close()
+
+    @respx.mock
+    async def test_a_dropped_seed_is_logged_at_debug(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        respx.post(_ANTHROPIC_URL).mock(return_value=httpx.Response(200, json=MOCK_RESPONSE))
+        provider = AnthropicProvider(api_key="dummy-key")
+        with caplog.at_level(logging.DEBUG, logger="agentloom.providers.anthropic"):
+            await provider.complete(_HI, _CLAUDE, seed=42)
+            await provider.complete(_HI, _CLAUDE, seed=0)
+            await provider.complete(_HI, _CLAUDE, seed=None)
+            await provider.stream(_HI, _CLAUDE, seed=7)
+        logged = [
+            (r.levelno, r.getMessage())
+            for r in caplog.records
+            if r.name == "agentloom.providers.anthropic"
+        ]
+        assert logged == [
+            (logging.DEBUG, f"Anthropic has no seed; seed={seed} is not sent.")
+            for seed in (42, 0, 7)
+        ]
+        await provider.close()
+
+    async def test_an_unknown_parameter_still_raises(self) -> None:
+        provider = AnthropicProvider(api_key="dummy-key")
+        with pytest.raises(TypeError, match=r"anthropic\.complete: \['not_a_param'\]\."):
+            await provider.complete(_HI, _CLAUDE, seed=42, not_a_param=True)
+        with pytest.raises(TypeError, match=r"anthropic\.stream: \['not_a_param'\]\."):
+            await provider.stream(_HI, _CLAUDE, seed=42, not_a_param=True)
         await provider.close()
 
 
