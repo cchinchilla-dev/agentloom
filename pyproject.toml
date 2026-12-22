@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agentloom"
-version = "0.5.0"
+version = "0.5.1"
 description = "Deterministic LLM workflows: you declare the graph, the LLM only fills in the text."
 readme = "README.md"
 license = "MIT"

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-22
+
+### Changed
+
+- Pricing table refreshed (#180): 13 models added, among them `claude-fable-5-2`, `gpt-6.2-sol` and `gemini-4-carbon`, and the prices of `gpt-5.6`, `gpt-5.6-sol`, `gpt-6-rosalind` and `gemini-4-argon` corrected.
+
 ### Fixed
 
 - Pricing refresh (#265): model names and prices out of shape in LiteLLM's list are skipped, and a zero no longer replaces a price.
@@ -330,7 +336,8 @@ First public release.
 - **Pydantic v2** — validation and serialization worth the Rust compilation
   trade-off. Could revisit for truly minimal environments.
 
-[Unreleased]: https://github.com/cchinchilla-dev/agentloom/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/cchinchilla-dev/agentloom/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/cchinchilla-dev/agentloom/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/cchinchilla-dev/agentloom/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/cchinchilla-dev/agentloom/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/cchinchilla-dev/agentloom/compare/v0.2.0...v0.3.0
