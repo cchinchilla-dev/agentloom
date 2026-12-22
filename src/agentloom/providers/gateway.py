@@ -80,12 +80,6 @@ class ProviderEntry:
         return extended
 
 
-def _release_half_open(breaker: CircuitBreaker) -> None:
-    """Give back ``allow_request()``'s half-open slot after an outcome that says nothing."""
-    if breaker.state == CircuitState.HALF_OPEN and breaker._half_open_calls > 0:
-        breaker._half_open_calls -= 1
-
-
 class _Failures:
     """Why each candidate failed, so the final error keeps a status they all share."""
 
@@ -407,7 +401,7 @@ class ProviderGateway:
                 self._observer, "on_circuit_state", entry.provider.name, entry.circuit_breaker.state
             )
             try:
-                entry.circuit_breaker.allow_request()
+                slot = entry.circuit_breaker.allow_request()
             except CircuitOpenError:
                 msg = f"Provider '{entry.provider.name}' circuit is open"
                 failures.add(msg)
@@ -473,6 +467,7 @@ class ProviderGateway:
                 async def _wrapped_iter(
                     _inner: StreamResponse = inner_sr,
                     _entry: ProviderEntry = entry,
+                    _slot: int | None = slot,
                     _outer: StreamResponse = outer_sr,
                     _attempt_started: bool = attempt_started,
                     _attempt_start: float = attempt_start,
@@ -503,7 +498,7 @@ class ProviderGateway:
                         raise
                     except RateLimitError:
                         # Throttled, not faulty: only the half-open slot goes back.
-                        _release_half_open(_entry.circuit_breaker)
+                        _entry.circuit_breaker.release_slot(_slot)
                         error_type = "RateLimitError"
                         raise
                     except Exception as exc:
@@ -577,7 +572,7 @@ class ProviderGateway:
 
             except RateLimitError as e:
                 # Throttled, not faulty: release allow_request()'s half-open slot without a failure.
-                _release_half_open(entry.circuit_breaker)
+                entry.circuit_breaker.release_slot(slot)
                 msg = f"Provider '{entry.provider.name}' rate-limited: {e}"
                 failures.add(msg, e)
                 logger.warning(msg)
@@ -597,7 +592,7 @@ class ProviderGateway:
 
             except cancelled:
                 # The caller's cancel says nothing about the provider, but the span must close.
-                _release_half_open(entry.circuit_breaker)
+                entry.circuit_breaker.release_slot(slot)
                 if attempt_started:
                     call_hook(
                         self._observer,
@@ -617,7 +612,7 @@ class ProviderGateway:
                 if called and not isinstance(e, (UnsupportedRequestError, RecordingMismatchError)):
                     entry.circuit_breaker.record_failure()
                 else:
-                    _release_half_open(entry.circuit_breaker)
+                    entry.circuit_breaker.release_slot(slot)
                 if attempt_started:
                     call_hook(
                         self._observer,

@@ -18,6 +18,7 @@ from agentloom.exceptions import (
     ProviderError,
     RateLimitError,
     RecordingMismatchError,
+    UnsupportedParameterError,
     UnsupportedRequestError,
 )
 from agentloom.providers.base import (
@@ -1555,6 +1556,66 @@ class TestARejectedKwargIsNoProviderFault:
         assert cb.failure_count == 0
         assert cb.state == CircuitState.CLOSED
         await gateway.close()
+
+
+class _ProbedWhileWaiting:
+    """A rate limiter in whose wait the circuit opens and another call takes the half-open slot."""
+
+    def __init__(self, gateway: ProviderGateway, hang: bool = False) -> None:
+        self.gateway = gateway
+        self.hang = hang
+
+    async def acquire(self, token_count: int = 0) -> None:
+        _half_open(self.gateway).allow_request()
+        if self.hang:
+            await anyio.sleep_forever()
+
+
+class TestAStreamKeepsOffAnotherCallsSlot:
+    """A stream admitted while the circuit was closed took no half-open slot to give back."""
+
+    @staticmethod
+    def _gateway(script: list[Any], hang: bool = False) -> ProviderGateway:
+        gateway = ProviderGateway()
+        gateway.register(_Scripted("p", script))
+        limiter: Any = _ProbedWhileWaiting(gateway, hang)
+        gateway._providers[0].rate_limiter = limiter
+        return gateway
+
+    @staticmethod
+    def _assert_slot_still_taken(gateway: ProviderGateway) -> None:
+        cb = gateway._providers[0].circuit_breaker
+        assert cb.state == CircuitState.HALF_OPEN
+        assert cb._half_open_calls == 1
+
+    @pytest.mark.parametrize(
+        "error", [UnsupportedParameterError("p", "no top_k"), RateLimitError("p")]
+    )
+    async def test_when_refused_or_throttled(self, error: ProviderError) -> None:
+        gateway = self._gateway([error])
+
+        with pytest.raises(ProviderError):
+            await gateway.stream(messages=_HI, model="m")
+
+        self._assert_slot_still_taken(gateway)
+
+    async def test_when_throttled_after_the_first_chunk(self) -> None:
+        gateway = self._gateway(["a", RateLimitError("p")])
+
+        sr = await gateway.stream(messages=_HI, model="m")
+        with pytest.raises(RateLimitError):
+            async for _ in sr:
+                pass
+
+        self._assert_slot_still_taken(gateway)
+
+    async def test_when_cancelled(self) -> None:
+        gateway = self._gateway([], hang=True)
+
+        with anyio.move_on_after(0.01):
+            await gateway.stream(messages=_HI, model="m")
+
+        self._assert_slot_still_taken(gateway)
 
 
 class TestARequestOverTheTokenLimit:

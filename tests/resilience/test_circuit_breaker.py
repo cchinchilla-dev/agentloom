@@ -320,6 +320,53 @@ class TestSetStateNoop:
         assert len(events) == 1
 
 
+class TestReleaseSlot:
+    """Only the request that took a half-open slot gives it back, and only in its own period."""
+
+    @staticmethod
+    def _probe(cb: CircuitBreaker) -> int | None:
+        cb._set_state(CircuitState.OPEN)
+        cb._last_failure_time = -1.0e9
+        return cb.allow_request()
+
+    def test_a_request_admitted_while_closed_frees_no_slot(self) -> None:
+        cb = CircuitBreaker(name="t")
+        admitted_closed = cb.allow_request()
+        probe = self._probe(cb)
+
+        cb.release_slot(admitted_closed)
+        with pytest.raises(CircuitOpenError):
+            cb.allow_request()
+
+        cb.release_slot(probe)
+        assert cb.allow_request() == probe
+
+    def test_a_slot_of_an_earlier_period_frees_none_of_the_current_one(self) -> None:
+        cb = CircuitBreaker(name="t")
+        stale = self._probe(cb)
+        self._probe(cb)
+
+        cb.release_slot(stale)
+
+        with pytest.raises(CircuitOpenError):
+            cb.allow_request()
+
+    async def test_an_excluded_call_frees_no_slot_of_a_later_period(self) -> None:
+        cb = CircuitBreaker(name="t")
+
+        async def refused_after_the_circuit_reopened() -> None:
+            self._probe(cb)
+            raise ValueError("not a fault")
+
+        cb._set_state(CircuitState.OPEN)
+        cb._last_failure_time = -1.0e9
+        with pytest.raises(ValueError, match="not a fault"):
+            await cb.call(refused_after_the_circuit_reopened, exclude=(ValueError,))
+
+        with pytest.raises(CircuitOpenError):
+            cb.allow_request()
+
+
 class TestAllowRequestExplicitHalfOpenGate:
     """``allow_request()`` raises CircuitOpenError when HALF_OPEN slots are exhausted."""
 
