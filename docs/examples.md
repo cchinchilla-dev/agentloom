@@ -1,6 +1,6 @@
 ---
 title: "Examples"
-description: "39 example workflows in the AgentLoom repository, from one LLM call to production pipelines, and how to run each one, offline or with a key."
+description: "39 example workflows in the AgentLoom repository, from one LLM call to multi-step pipelines, and how to run each one, offline or with a key."
 order: 3
 section: "Start"
 ---

@@ -1,4 +1,4 @@
-"""AgentLoom: Production-ready agentic workflow orchestrator."""
+"""AgentLoom: deterministic LLM workflow orchestrator."""
 
 from __future__ import annotations
 

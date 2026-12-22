@@ -4,6 +4,8 @@
 
 Security fixes go into the latest release. AgentLoom is before 1.0, so earlier releases do not get them: upgrade to the newest one.
 
+A fix for a critical or high severity vulnerability does not wait for the next planned release: a patch release follows as soon as the fix is merged, normally within 7 days.
+
 ## Reporting a vulnerability
 
 Do not open a public issue. Report it privately on GitHub, under **Security → Report a vulnerability**, or at <https://github.com/cchinchilla-dev/agentloom/security/advisories/new>.

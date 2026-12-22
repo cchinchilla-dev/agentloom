@@ -11,7 +11,7 @@ from agentloom import __version__
 
 app = typer.Typer(
     name="agentloom",
-    help="AgentLoom: Production-ready agentic workflow orchestrator.",
+    help="AgentLoom: deterministic LLM workflow orchestrator.",
     no_args_is_help=True,
     context_settings={"help_option_names": ["-h", "--help"]},
 )
