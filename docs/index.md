@@ -211,7 +211,7 @@ Scripts and CI jobs can rely on them; `--json` prints the full result either way
 - **[State & templates](state-and-templates.md)** — How steps write to the state, and the template syntax that reads it.
 - **[Providers](providers.md)** — Providers, models, attachments, reasoning and pricing.
 - **[CLI reference](cli.md)** — Every `agentloom` command and option.
-- **[Examples](examples.md)** — 39 example workflows, from one LLM call to production-grade pipelines.
+- **[Examples](examples.md)** — 39 example workflows, from one LLM call to multi-step pipelines.
 - **[Python DSL](python-dsl.md)** — Build and run workflows from Python.
 - **[Testing & Replay](testing-and-replay.md)** — Record real runs and replay them offline, deterministically.
 - **[Observability](observability.md)** — Traces, metrics, dashboards and run records.

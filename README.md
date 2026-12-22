@@ -43,7 +43,7 @@
 
 ## Why AgentLoom?
 
-Existing frameworks (LangGraph, CrewAI, AutoGen) treat observability and resilience as afterthoughts. AgentLoom is built from the ground up for production: circuit breakers, rate limiting, cost tracking, and OpenTelemetry traces are part of the core design — not plugins.
+Existing frameworks (LangGraph, CrewAI, AutoGen) treat observability and resilience as afterthoughts. In AgentLoom, circuit breakers, rate limiting, cost tracking, and OpenTelemetry traces are part of the core design — not plugins.
 
 | Feature | LangGraph | CrewAI | AutoGen | AgentLoom |
 |---|---|---|---|---|
@@ -286,7 +286,7 @@ See [Dashboard Documentation](deploy/DASHBOARD.md) for panel descriptions, metri
 
 ## Deploy
 
-AgentLoom is designed to run anywhere — from a single Docker container on your laptop to a fully orchestrated Kubernetes cluster with GitOps and observability. Every deployment method is production-hardened with non-root containers, read-only filesystems, Pod Security Standards enforcement, and network policies.
+AgentLoom is designed to run anywhere — from a single Docker container on your laptop to a fully orchestrated Kubernetes cluster with GitOps and observability. The Docker images run as a non-root user. On Kubernetes, the workflow Jobs also get a read-only root filesystem and settings that meet the `restricted` Pod Security Standard, and every overlay but `dev` adds a NetworkPolicy, as the Helm chart does by default.
 
 The CLI processes a workflow and exits. There is no long-running server, no HTTP API, and no persistent connections. This makes Kubernetes **Jobs** (not Deployments) the correct primitive: finite execution, automatic retries, scheduled runs via CronJobs, and clean resource isolation per workflow.
 
