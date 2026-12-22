@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Packages built from the lock (#277): CI and the release build the wheel and the sdist with the hatchling `uv.lock` pins, checked against its hashes; the release stores them before `scripts/check_dist.sh` installs anything from PyPI; and the workflows that set up uv install the newest one whose checksum their pinned `setup-uv` carries.
+- Packages and images built from the lock (#277): CI and the release build the wheel and the sdist with the hatchling `uv.lock` pins, checked against its hashes, and the release stores them before `scripts/check_dist.sh` installs anything from PyPI; the Docker images build their wheel the same way and install the locked runtime versions, checked against the lock's hashes; and the workflows that set up uv install the newest one whose checksum their pinned `setup-uv` carries.
 
 ## [0.5.1] - 2026-12-22
 
