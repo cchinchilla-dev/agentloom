@@ -5,13 +5,19 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from agentloom.exceptions import ProviderError, RateLimitError
+from agentloom.exceptions import (
+    ProviderError,
+    RateLimitError,
+    UnsupportedParameterError,
+    UnsupportedRequestError,
+)
 from agentloom.providers._http import (
     format_http_error,
     parse_retry_after,
     raise_for_status,
     validate_extra_kwargs,
 )
+from agentloom.resilience.retry import is_retryable_exception
 
 
 class TestParseRetryAfter:
@@ -92,6 +98,20 @@ class TestValidateExtraKwargs:
                 {"bogus": 1},
                 frozenset({"top_p"}),
             )
+
+    def test_an_unknown_kwarg_is_a_permanent_unsupported_request(self) -> None:
+        with pytest.raises(UnsupportedParameterError) as exc_info:
+            validate_extra_kwargs("openai", "complete", {"bogus": 1}, frozenset({"top_p"}))
+
+        err = exc_info.value
+        assert isinstance(err, UnsupportedRequestError)
+        assert isinstance(err, TypeError)
+        assert err.provider == "openai"
+        assert str(err) == (
+            "Provider 'openai': Unsupported parameters for openai.complete: ['bogus']. "
+            "Allowed extras: ['top_p']"
+        )
+        assert is_retryable_exception(err, [429, 500, 502, 503, 504]) is False
 
 
 class TestFormatHttpError:

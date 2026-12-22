@@ -23,6 +23,7 @@ from agentloom.providers.replay_or_live import (
     ReplayOrLiveProvider,
     cut_steps,
 )
+from agentloom.resilience.circuit_breaker import CircuitState
 
 
 class _Versioned(BaseProvider):
@@ -238,3 +239,20 @@ class TestNoLiveProvider:
         args = (["x"], "m") if call == "embed" else (self.GO, "m")
         with pytest.raises(UnsupportedRequestError, match="no provider is set up for model 'm'"):
             await method(*args, step_id="b")
+
+    @pytest.mark.parametrize("call", ["complete", "stream", "embed"])
+    async def test_a_live_call_does_not_count_against_the_breaker(
+        self, tmp_path: Path, call: str
+    ) -> None:
+        cut = ReplayCut(self._recording(tmp_path), {"b"})
+        gateway = ProviderGateway()
+        gateway.register(ReplayOrLiveProvider(NoLiveProvider([]), cut), circuit_fail_threshold=1)
+        cb = gateway._providers[0].circuit_breaker
+        enter_step("b")
+        method = getattr(gateway, call)
+        args = (["x"], "m") if call == "embed" else (self.GO, "m")
+        with pytest.raises(UnsupportedRequestError):
+            await method(*args, step_id="b")
+
+        assert cb.failure_count == 0
+        assert cb.state == CircuitState.CLOSED

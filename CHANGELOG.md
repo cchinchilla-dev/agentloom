@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Anthropic `seed` (#275): accepted and not sent, as the Messages API has none, instead of failing the call with a `TypeError`.
+- Circuit recovery (#276): a stream that is refused, throttled or cancelled gives back only its own test call, so a recovering provider no longer gets several at once.
+- Keyword arguments an adapter does not take (#276): they raise `UnsupportedParameterError`, also a `TypeError`, no longer count against the provider's circuit breaker, and fail as permanent once no provider takes them.
 
 ## [0.5.1] - 2026-12-22
 

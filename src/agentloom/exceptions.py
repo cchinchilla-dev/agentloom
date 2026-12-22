@@ -81,6 +81,13 @@ class UnsupportedRequestError(ProviderError):
     is_retryable = False
 
 
+class UnsupportedParameterError(UnsupportedRequestError, TypeError):
+    """A keyword argument the adapter does not take, rejected before any request.
+
+    Also a ``TypeError``, so ``except TypeError`` around an adapter call catches it.
+    """
+
+
 class BudgetExceededError(AgentLoomError):
     """Workflow budget has been exceeded.
 

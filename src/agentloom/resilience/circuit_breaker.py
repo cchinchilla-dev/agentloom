@@ -53,6 +53,7 @@ class CircuitBreaker:
         self._failure_count = 0
         self._last_failure_time: float = 0.0
         self._half_open_calls = 0
+        self._half_open_period = 0
 
     @property
     def state(self) -> CircuitState:
@@ -71,6 +72,7 @@ class CircuitBreaker:
             if time.monotonic() - self._last_failure_time >= self.reset_timeout:
                 self._set_state(CircuitState.HALF_OPEN)
                 self._half_open_calls = 0
+                self._half_open_period += 1
         return self._state
 
     def _set_state(self, new_state: CircuitState) -> None:
@@ -104,15 +106,7 @@ class CircuitBreaker:
         Raises:
             CircuitOpenError: If the circuit is open.
         """
-        current_state = self._maybe_transition_to_half_open()
-
-        if current_state == CircuitState.OPEN:
-            raise CircuitOpenError(self.name)
-
-        if current_state == CircuitState.HALF_OPEN:
-            if self._half_open_calls >= self.half_open_max_calls:
-                raise CircuitOpenError(self.name)
-            self._half_open_calls += 1
+        slot = self.allow_request()
 
         try:
             result = await coro_factory()
@@ -120,8 +114,7 @@ class CircuitBreaker:
             return result
         except (*exclude, anyio.get_cancelled_exc_class()):
             # Excluded or cancelled: propagate uncharged, and free the half-open slot it took.
-            if current_state == CircuitState.HALF_OPEN and self._half_open_calls > 0:
-                self._half_open_calls -= 1
+            self.release_slot(slot)
             raise
         except Exception:
             self._on_failure()
@@ -141,8 +134,11 @@ class CircuitBreaker:
         if self._state == CircuitState.HALF_OPEN or self._failure_count >= self.fail_threshold:
             self._set_state(CircuitState.OPEN)
 
-    def allow_request(self) -> None:
+    def allow_request(self) -> int | None:
         """Pre-check for streaming: raise ``CircuitOpenError`` if a request should not proceed.
+
+        Returns the half-open slot the request took, for ``release_slot()``,
+        or ``None`` when the circuit is closed.
 
         Unlike ``call()``, this does not wrap a coroutine — it only validates
         that the circuit allows a new request through.  Pair with
@@ -159,6 +155,17 @@ class CircuitBreaker:
             if self._half_open_calls >= self.half_open_max_calls:
                 raise CircuitOpenError(self.name)
             self._half_open_calls += 1
+            return self._half_open_period
+        return None
+
+    def release_slot(self, slot: int | None) -> None:
+        """Give back the slot ``allow_request()`` returned, after an outcome that says nothing.
+
+        A request that took none, or took it in an earlier half-open period,
+        frees nothing: the slot in use belongs to another request.
+        """
+        if slot == self._half_open_period and self._half_open_calls > 0:
+            self._half_open_calls -= 1
 
     def record_success(self) -> None:
         """Record a successful call (deferred feedback for streaming)."""
