@@ -84,6 +84,13 @@ def _max_tokens(requested: int | None, extras: dict[str, Any]) -> int:
     return int(budget) + 4096
 
 
+def _drop_seed(kwargs: dict[str, Any]) -> None:
+    """Take ``seed`` out of ``kwargs`` without sending it: the Messages API has none."""
+    seed = kwargs.pop("seed", None)
+    if seed is not None:
+        logger.debug("Anthropic has no seed; seed=%r is not sent.", seed)
+
+
 class AnthropicProvider(BaseProvider):
     """Anthropic Messages API adapter via httpx."""
 
@@ -201,6 +208,7 @@ class AnthropicProvider(BaseProvider):
         agentloom_tool_choice = kwargs.pop("agentloom_tool_choice", None)
         agentloom_response_schema = kwargs.pop("agentloom_response_schema", None)
         agentloom_step_id = kwargs.pop("agentloom_step_id", "") or ""
+        _drop_seed(kwargs)
         extras = validate_extra_kwargs(
             "anthropic", "complete", kwargs, _ANTHROPIC_EXTRA_PAYLOAD_KEYS
         )
@@ -307,6 +315,7 @@ class AnthropicProvider(BaseProvider):
         agentloom_tool_choice = kwargs.pop("agentloom_tool_choice", None)
         agentloom_response_schema = kwargs.pop("agentloom_response_schema", None)
         agentloom_step_id = kwargs.pop("agentloom_step_id", "") or ""
+        _drop_seed(kwargs)
         extras = validate_extra_kwargs("anthropic", "stream", kwargs, _ANTHROPIC_EXTRA_PAYLOAD_KEYS)
         capture_reasoning = _translate_thinking_config(extras)
         if agentloom_tools and agentloom_tool_choice != "none":

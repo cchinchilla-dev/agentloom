@@ -171,6 +171,7 @@ config:
 - The Messages API, at `{base_url}/messages`, with `anthropic-version: 2023-06-01`. Requests time out after 60 seconds.
 - `max_tokens` is required by the API: AgentLoom sends 4096 when it is unset, plus the reasoning budget if there is one. A step on a Claude model with `thinking` and no `budget_tokens`, or whose `max_tokens` isn't above its budget, fails at load.
 - All system messages are joined into one.
+- The Messages API has no seed: `seed` is accepted and not sent, so `meta.seed` stays empty.
 - No embeddings: an `embed` step skips Anthropic and goes to the next provider.
 
 ### Google

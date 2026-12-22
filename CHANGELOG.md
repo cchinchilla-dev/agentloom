@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Anthropic `seed` (#275): accepted and not sent, as the Messages API has none, instead of failing the call with a `TypeError`.
+
 ## [0.5.1] - 2026-12-22
 
 ### Changed
