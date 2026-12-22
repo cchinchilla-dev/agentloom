@@ -91,6 +91,8 @@ jobs:
           python-version: "3.11"
       # The lowest versions pyproject.toml allows, not the lock's: each minimum must hold
       - run: uv sync --resolution lowest-direct --group dev --all-extras
+      # The sync rewrites uv.lock with those versions; the tests that read it need the committed one
+      - run: git checkout -- uv.lock
       # pydantic before 2.10 writes a Literal as `enum` next to `const`: the same schema, though
       # not the committed text, so only the check that the committed file is regenerated stays out
       - run: >-
