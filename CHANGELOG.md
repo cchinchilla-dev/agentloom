@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-22
+
+### Changed
+
+- Pricing table refreshed (#274): 9 models added, among them `claude-opus-5-6`, `claude-sonnet-5-6`, `gpt-6.3-astra` and `gemini-helium`.
+
 ### Fixed
 
 - Anthropic `seed` (#275): accepted and not sent, as the Messages API has none, instead of failing the call with a `TypeError`.
@@ -346,7 +352,8 @@ First public release.
 - **Pydantic v2** — validation and serialization worth the Rust compilation
   trade-off. Could revisit for truly minimal environments.
 
-[Unreleased]: https://github.com/cchinchilla-dev/agentloom/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/cchinchilla-dev/agentloom/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/cchinchilla-dev/agentloom/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/cchinchilla-dev/agentloom/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/cchinchilla-dev/agentloom/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/cchinchilla-dev/agentloom/compare/v0.3.0...v0.4.0

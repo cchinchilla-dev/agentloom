@@ -2,8 +2,8 @@ apiVersion: v2
 name: agentloom
 description: Deterministic LLM workflow orchestrator
 type: application
-version: 0.2.3
-appVersion: "0.5.1"
+version: 0.2.4
+appVersion: "0.5.2"
 home: https://github.com/cchinchilla-dev/agentloom
 maintainers:
   - name: AgentLoom Contributors
