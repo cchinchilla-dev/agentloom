@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import shlex
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
@@ -209,7 +209,9 @@ def test_image_installs_locked_dependencies_with_hashes() -> None:
         assert not _option(argv, "--group"), argv
         exports[Path(out).name] = {argv[i + 1] for i, a in enumerate(argv) if a == "--extra"}
         copies = [a for k, a in stages["runtime-base"] if k == "COPY" and "--from=builder" in a]
-        assert any(str(Path(out).parent) in a for a in copies), f"runtime-base does not copy {out}"
+        assert any(str(PurePosixPath(out).parent) in a for a in copies), (
+            f"runtime-base does not copy {out}"
+        )
     assert exports, "the builder exports no requirements from uv.lock"
     builds = [a for a in builder if a[:2] == ["uv", "build"]]
     assert builds, "the builder builds no wheel"
