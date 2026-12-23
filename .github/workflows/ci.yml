@@ -41,7 +41,8 @@ jobs:
         os: [ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13", "3.14"]
         include:
-          - os: macos-latest
+          # Intel: jobs on macos-latest (ARM) were cancelled waiting for a runner
+          - os: macos-26-intel
             os-name: macOS
             python-version: "3.14"
           - os: windows-latest
