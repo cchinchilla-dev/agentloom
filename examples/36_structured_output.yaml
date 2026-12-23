@@ -11,8 +11,8 @@ description: |
   strict ``response_format={"type": "json_schema", ...}`` mode for
   server-side schema enforcement. ``--provider google``, ``--provider
   anthropic``, and ``--provider ollama`` route through the equivalent
-  per-provider mechanism (Gemini ``responseSchema``, Anthropic prefill,
-  Ollama ``format`` schema).
+  per-provider mechanism (Gemini ``responseSchema``, Anthropic system
+  prompt, Ollama ``format`` schema).
 
   Producing a fresh recording:
     agentloom run examples/36_structured_output.yaml --provider openai \

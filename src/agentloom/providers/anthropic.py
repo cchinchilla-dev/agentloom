@@ -143,6 +143,8 @@ class AnthropicProvider(BaseProvider):
             name = msg.get("name")
             content = msg.get("content", "")
             if isinstance(content, str):
+                if msg["role"] == "assistant" and not name and not content.strip():
+                    continue  # an empty reply sent back for a retry: Anthropic refuses blank turns
                 text = f"[{name}] {content}" if name else content
                 formatted.append({"role": msg["role"], "content": text})
             else:
@@ -226,14 +228,13 @@ class AnthropicProvider(BaseProvider):
                 extras["tool_choice"] = mapped_choice
         system_prompt, filtered_messages = self._format_messages(messages)
 
-        # No native ``response_format``: prefill ``"{"`` so the model continues the JSON.
+        # The schema goes in the system prompt. No prefilled ``{``: Claude 4.6 and later refuse it.
         if agentloom_response_schema is not None:
             from agentloom.steps._structured import anthropic_system_prefix
 
             system_prompt = (system_prompt or "") + anthropic_system_prefix(
                 agentloom_response_schema, agentloom_step_id
             )
-            filtered_messages = [*filtered_messages, {"role": "assistant", "content": "{"}]
 
         payload: dict[str, Any] = {
             "model": model,
@@ -265,10 +266,6 @@ class AnthropicProvider(BaseProvider):
             elif block_type == "thinking":
                 # Extended-thinking trace, returned only when ``capture_reasoning`` is on.
                 reasoning_parts.append(block.get("thinking", "") or block.get("text", ""))
-
-        # Reattach the prefilled ``"{"`` — Anthropic only echoes the continuation.
-        if agentloom_response_schema is not None and not content.lstrip().startswith("{"):
-            content = "{" + content
 
         usage_data = data.get("usage", {})
         # Thinking bills inside ``output_tokens`` with no separate count: reasoning_tokens stays 0.
@@ -336,7 +333,6 @@ class AnthropicProvider(BaseProvider):
             system_prompt = (system_prompt or "") + anthropic_system_prefix(
                 agentloom_response_schema, agentloom_step_id
             )
-            filtered_messages = [*filtered_messages, {"role": "assistant", "content": "{"}]
 
         payload: dict[str, Any] = {
             "model": model,
@@ -351,14 +347,12 @@ class AnthropicProvider(BaseProvider):
             payload["temperature"] = temperature
 
         sr = StreamResponse(model=model, provider="anthropic")
-        prefill_json = agentloom_response_schema is not None
         prompt_tokens = 0
         completion_tokens = 0
         reasoning_parts: list[str] = []
 
         async def _generate() -> AsyncIterator[str]:
             nonlocal prompt_tokens, completion_tokens
-            first_text_chunk = True
             async with self._client.stream("POST", "/messages", json=payload) as resp:
                 if resp.status_code != 200:
                     await resp.aread()
@@ -391,13 +385,6 @@ class AnthropicProvider(BaseProvider):
                             reasoning_parts.append(delta.get("thinking", ""))
                         text = delta.get("text", "")
                         if text:
-                            if (
-                                prefill_json
-                                and first_text_chunk
-                                and not text.lstrip().startswith("{")
-                            ):
-                                text = "{" + text
-                            first_text_chunk = False
                             yield text
                     elif event_type == "error":
                         # The API can report a failure as an event, after answering 200
