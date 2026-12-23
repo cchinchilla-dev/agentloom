@@ -317,7 +317,7 @@ def translate_for_ollama(response_schema: ResponseSchema, step_id: str) -> str |
 
 
 def anthropic_system_prefix(response_schema: ResponseSchema, step_id: str) -> str:
-    """System-prompt suffix for Anthropic's prefill fallback (no native API)."""
+    """System-prompt suffix that asks Anthropic for the JSON and gives it the schema."""
     schema = schema_dict_for(response_schema, step_id)
     if schema is None:
         return (
@@ -347,7 +347,7 @@ def extract_parsed(content: str) -> Any:
             return json.loads(fenced.group(1))
         except json.JSONDecodeError:
             pass
-    # Anthropic prefill: response continues after the prefilled ``"{"``.
+    # A reply may leave out its opening ``{``.
     if not text.startswith("{"):
         candidate = "{" + text
         span = _scan_first_json_object(candidate)

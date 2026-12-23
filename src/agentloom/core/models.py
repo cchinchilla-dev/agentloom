@@ -237,8 +237,8 @@ class ResponseSchema(BaseModel):
     Three modes: ``json_object`` (any JSON), ``json_schema`` (inline
     schema), ``pydantic`` (dotted-path model; parsed value is the
     instance). Providers with a native API (OpenAI, Google, Ollama
-    0.5+) enforce server-side; Anthropic uses prefill + client-side
-    validation.
+    0.5+) enforce server-side; Anthropic gets the schema in the system
+    prompt, and the reply is validated client-side.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")

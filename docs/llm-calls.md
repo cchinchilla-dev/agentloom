@@ -244,7 +244,7 @@ OpenAI, Anthropic, Google, Ollama and `generic_openai` all take tools; Ollama ig
 | OpenAI | Native: `response_format` with the schema, or a JSON object. |
 | Google | Native: `responseSchema`, adapted to what Gemini's schema dialect accepts, with the reply validated against the full schema. |
 | Ollama | `format`, with the schema or as plain JSON; how well it holds depends on the model. |
-| Anthropic | No native mode: the schema goes into the system prompt and the reply is prefilled with `{`. |
+| Anthropic | Not native: the schema goes into the system prompt, and the reply is validated against it. |
 
 **Validation.** AgentLoom reads the JSON from the reply, from a fenced JSON block in it, or from its first `{…}`, and validates it. An invalid reply goes back to the model with the validation error, and the model tries again, up to `retry.max_retries` more calls within the same attempt. If none is valid, the step fails without a retry. A streamed reply is validated once it ends, and a failure there fails the step without a retry.
 

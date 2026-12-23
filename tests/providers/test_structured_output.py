@@ -15,6 +15,7 @@ from agentloom.core.models import (
     ResponseSchema,
     StepDefinition,
     StepType,
+    ThinkingConfig,
     WorkflowConfig,
     WorkflowDefinition,
 )
@@ -255,8 +256,7 @@ class TestExtractParsed:
     def test_code_fence_is_stripped(self) -> None:
         assert extract_parsed('```json\n{"a": 1}\n```') == {"a": 1}
 
-    def test_anthropic_prefill_continuation_parses(self) -> None:
-        # The adapter reattaches the prefilled ``{``; the parser copes when one does not.
+    def test_reply_without_its_opening_brace_parses(self) -> None:
         assert extract_parsed('"label": "complaint", "confidence": 0.9}') == {
             "label": "complaint",
             "confidence": 0.9,
@@ -484,47 +484,57 @@ class TestProviderPropagation:
         assert "title" not in gen_cfg["responseSchema"]
         await provider.close()
 
-    @respx.mock
-    async def test_response_schema_anthropic_prefill_fallback(self) -> None:
-        captured: dict[str, Any] = {}
-
-        def _handler(request: httpx.Request) -> httpx.Response:
-            captured["payload"] = json.loads(request.content)
-            return httpx.Response(
-                200,
-                json={
-                    "id": "x",
-                    "model": "claude-3-5-sonnet",
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": '"label":"complaint","confidence":0.8,"rationale":"y"}',
-                        }
-                    ],
-                    "usage": {"input_tokens": 1, "output_tokens": 2},
-                    "stop_reason": "end_turn",
-                },
-            )
-
-        respx.post("https://api.anthropic.com/v1/messages").mock(side_effect=_handler)
-        provider = AnthropicProvider(api_key="anth-test")
-        rs = ResponseSchema(
-            type="pydantic", model="tests.providers.test_structured_output._Classification"
+    @staticmethod
+    async def _anthropic_reply(
+        content: list[dict[str, Any]], **kwargs: Any
+    ) -> tuple[ProviderResponse, dict[str, Any]]:
+        """Anthropic's response to a call with a ``response_schema``, and the body it got."""
+        route = respx.post("https://api.anthropic.com/v1/messages").respond(
+            json={
+                "id": "x",
+                "model": "claude-haiku-5-5",
+                "content": content,
+                "usage": {"input_tokens": 1, "output_tokens": 2},
+                "stop_reason": "end_turn",
+            }
         )
+        provider = AnthropicProvider(api_key="<value>")
         response = await provider.complete(
             messages=[{"role": "user", "content": "hi"}],
-            model="claude-3-5-sonnet-20240620",
-            agentloom_response_schema=rs,
+            model="claude-haiku-5-5",
+            agentloom_response_schema=ResponseSchema(
+                type="pydantic", model="tests.providers.test_structured_output._Classification"
+            ),
             agentloom_step_id="classify",
+            **kwargs,
         )
-        msgs = captured["payload"]["messages"]
-        # The prefilled assistant turn makes the model continue the object from ``{``.
-        assert msgs[-1] == {"role": "assistant", "content": "{"}
-        # The system prompt gained the JSON-only instruction.
-        assert "JSON" in captured["payload"]["system"]
-        # ``ProviderResponse.content`` is reattached to a complete JSON string.
-        assert response.content.startswith("{")
         await provider.close()
+        return response, json.loads(route.calls.last.request.content)
+
+    @respx.mock
+    async def test_anthropic_response_schema_sends_no_prefill(self) -> None:
+        reply = '{"label":"complaint","confidence":0.8,"rationale":"y"}'
+        response, body = await self._anthropic_reply([{"type": "text", "text": reply}])
+        assert body["messages"] == [{"role": "user", "content": "hi"}]
+        assert '"confidence"' in body["system"]  # the schema
+        assert response.content == reply
+
+    @respx.mock
+    async def test_anthropic_fenced_reply_is_returned_as_written(self) -> None:
+        reply = '```json\n{"label": "complaint", "confidence": 0.8, "rationale": "y"}\n```'
+        response, _ = await self._anthropic_reply([{"type": "text", "text": reply}])
+        assert response.content == reply
+        assert extract_parsed(response.content)["label"] == "complaint"
+
+    @respx.mock
+    async def test_anthropic_thinking_is_sent_with_a_response_schema(self) -> None:
+        response, body = await self._anthropic_reply(
+            [{"type": "thinking", "thinking": "hmm"}, {"type": "text", "text": "{}"}],
+            thinking_config=ThinkingConfig(enabled=True, budget_tokens=1024),
+        )
+        assert body["thinking"] == {"type": "enabled", "budget_tokens": 1024}
+        assert body["messages"][-1]["role"] == "user"  # a prefill would turn thinking off
+        assert response.reasoning_content == "hmm"
 
     @respx.mock
     async def test_response_schema_ollama_format_field(self) -> None:
@@ -1055,8 +1065,7 @@ class TestExtractParsedBalancedScanner:
             "b": 1,
         }
 
-    def test_anthropic_prefill_with_trailing_prose(self) -> None:
-        # What Anthropic returns after the reattached ``{``: the object's tail, then prose.
+    def test_reply_without_its_opening_brace_and_with_trailing_prose(self) -> None:
         text = '"label": "x", "confidence": 0.1, "rationale": "y"} Hope!'
         assert extract_parsed(text) == {
             "label": "x",
@@ -1204,14 +1213,16 @@ class TestProviderStreamingPropagation:
         await provider.close()
 
     @respx.mock
-    async def test_anthropic_stream_prefills_and_forwards_schema(self) -> None:
+    async def test_anthropic_stream_response_schema_sends_no_prefill(self) -> None:
         captured: dict[str, Any] = {}
 
         def _handler(request: httpx.Request) -> httpx.Response:
             captured["payload"] = json.loads(request.content)
             body = (
                 "event: content_block_delta\n"
-                'data: {"type":"content_block_delta","delta":{"text":"\\"x\\":1}"}}\n\n'
+                'data: {"type":"content_block_delta","delta":{"text":"```json\\n"}}\n\n'
+                "event: content_block_delta\n"
+                'data: {"type":"content_block_delta","delta":{"text":"{\\"x\\":1}\\n```"}}\n\n'
                 "event: message_delta\n"
                 'data: {"type":"message_delta","delta":'
                 '{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}\n\n'
@@ -1225,18 +1236,15 @@ class TestProviderStreamingPropagation:
         )
         sr = await provider.stream(
             messages=[{"role": "user", "content": "hi"}],
-            model="claude-3-5-sonnet-20240620",
+            model="claude-haiku-5-5",
             agentloom_response_schema=rs,
             agentloom_step_id="s",
         )
         chunks: list[str] = []
         async for chunk in sr:
             chunks.append(chunk)
-        # First chunk gets the prefilled ``{`` reattached.
-        assert chunks[0].startswith("{")
-        # Payload includes the prefill assistant turn and the JSON-only system prompt.
-        msgs = captured["payload"]["messages"]
-        assert msgs[-1] == {"role": "assistant", "content": "{"}
+        assert chunks == ["```json\n", '{"x":1}\n```']  # as written, with no brace added
+        assert captured["payload"]["messages"] == [{"role": "user", "content": "hi"}]
         assert "JSON" in captured["payload"]["system"]
         await provider.close()
 
@@ -1313,8 +1321,8 @@ class TestExtractParsedEdges:
         # A literal backslash-n: the escape flag is set on ``\`` and cleared on ``n``.
         assert extract_parsed(r'note: {"k": "a\nb"}') == {"k": "a\nb"}
 
-    def test_stray_close_and_prefill_candidate_fallthrough(self) -> None:
-        # With the prefilled ``{`` the first span is ``{some prose }``, which does not parse;
+    def test_stray_close_and_added_brace_fallthrough(self) -> None:
+        # With a ``{`` added in front, the first span is ``{some prose }``, which does not parse;
         # the plain scan then skips the ``}`` at depth zero and finds the real object.
         assert extract_parsed('some prose } and then {"good": 1}') == {"good": 1}
 
