@@ -660,6 +660,32 @@ class TestEndToEndIntegration:
         assert status == WorkflowStatus.SUCCESS
         assert final["classification"].label == "complaint"
 
+    @respx.mock
+    async def test_anthropic_empty_reply_is_retried(self) -> None:
+        def _api(request: httpx.Request) -> httpx.Response:
+            messages = json.loads(request.content)["messages"]
+            if any(not m["content"].strip() for m in messages):
+                return httpx.Response(400, json={"error": {"message": "blank content"}})
+            content = [] if len(messages) == 1 else [{"type": "text", "text": _FIXED_JSON}]
+            usage = {"input_tokens": 1, "output_tokens": 2}
+            return httpx.Response(200, json={"content": content, "usage": usage})
+
+        route = respx.post("https://api.anthropic.com/v1/messages").mock(side_effect=_api)
+        wf = _workflow_with_schema(
+            schema=ResponseSchema(
+                type="pydantic",
+                model="tests.providers.test_structured_output._Classification",
+            ),
+            provider="anthropic",
+            model="claude-haiku-5-5",
+            max_retries=1,
+        )
+        gw = ProviderGateway()
+        gw.register(AnthropicProvider(api_key="<value>"), priority=0)
+        status, _ = await _run(wf, gw)
+        assert status == WorkflowStatus.SUCCESS
+        assert route.call_count == 2
+
     async def test_response_schema_validation_failure_after_max_retries_fails_step(
         self, tmp_path: Any
     ) -> None:

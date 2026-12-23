@@ -143,6 +143,8 @@ class AnthropicProvider(BaseProvider):
             name = msg.get("name")
             content = msg.get("content", "")
             if isinstance(content, str):
+                if msg["role"] == "assistant" and not name and not content.strip():
+                    continue  # an empty reply sent back for a retry: Anthropic refuses blank turns
                 text = f"[{name}] {content}" if name else content
                 formatted.append({"role": msg["role"], "content": text})
             else:

@@ -175,6 +175,20 @@ class TestAnthropicProvider:
         assert system == "You are Bob.\n\nSummary of earlier turns: x"
         assert messages == [{"role": "user", "content": "hi"}]
 
+    @pytest.mark.parametrize("blank", ["", " \n"])
+    def test_a_blank_assistant_turn_is_not_sent(self, blank: str) -> None:
+        _, messages = AnthropicProvider._format_messages(
+            [
+                {"role": "user", "content": "hi"},
+                {"role": "assistant", "content": blank},
+                {"role": "user", "content": "try again"},
+            ]
+        )
+        assert messages == [
+            {"role": "user", "content": "hi"},
+            {"role": "user", "content": "try again"},
+        ]
+
     async def test_audio_attachment_raises(self) -> None:
         from agentloom.providers.multimodal import AudioBlock, TextBlock
 
