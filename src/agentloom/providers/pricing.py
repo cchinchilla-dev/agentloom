@@ -75,11 +75,10 @@ def calculate_cost(
         reasoning_tokens: Separately reported provider-side reasoning
             tokens (OpenAI o-series via
             ``completion_tokens_details.reasoning_tokens``; Gemini 2.5+
-            via ``thoughtsTokenCount``). Billed at the output rate.
-            Anthropic and Ollama do not expose a split, so callers
-            should leave this at ``0`` for those providers: Anthropic
-            cost stays correct because thinking is already inside
-            ``completion_tokens`` (= API ``output_tokens``).
+            via ``thoughtsTokenCount``; Anthropic via
+            ``output_tokens_details.thinking_tokens``). Billed at the
+            output rate. Ollama does not expose a split, so callers
+            leave this at ``0`` for it.
 
     Returns:
         Cost in USD. Returns 0.0 for unknown models.

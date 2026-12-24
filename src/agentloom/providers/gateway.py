@@ -279,8 +279,8 @@ class ProviderGateway:
                     _call, exclude=(RateLimitError, UnsupportedRequestError, RecordingMismatchError)
                 )
 
-                if entry.rate_limiter and response.usage.completion_tokens:
-                    resp_tokens = response.usage.completion_tokens
+                resp_tokens = response.usage.billable_completion_tokens
+                if entry.rate_limiter and resp_tokens:
                     await entry.rate_limiter.consume_response_tokens(resp_tokens)
 
                 if attempt_started:
@@ -508,9 +508,9 @@ class ProviderGateway:
                         raise
                     else:
                         _entry.circuit_breaker.record_success()
-                        if _entry.rate_limiter and _inner.usage.completion_tokens:
+                        if _entry.rate_limiter and _inner.usage.billable_completion_tokens:
                             await _entry.rate_limiter.consume_response_tokens(
-                                _inner.usage.completion_tokens
+                                _inner.usage.billable_completion_tokens
                             )
                     finally:
                         # Billed however the stream ends: usage that came before a failure counts.

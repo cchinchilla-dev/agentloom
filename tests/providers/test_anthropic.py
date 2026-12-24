@@ -268,8 +268,7 @@ class TestAnthropicProvider:
 
 class TestAnthropicReasoning:
     @respx.mock
-    async def test_thinking_response_does_not_split_reasoning_tokens(self) -> None:
-        # Thinking tokens sit inside ``output_tokens``: ``reasoning_tokens`` stays 0 (documented).
+    async def test_thinking_response_without_a_breakdown_keeps_its_counts(self) -> None:
         body = {
             "content": [
                 {"type": "thinking", "thinking": "Let me think step by step..."},
@@ -287,7 +286,7 @@ class TestAnthropicReasoning:
             messages=[{"role": "user", "content": "solve"}], model="claude-opus-4"
         )
         assert r.usage.reasoning_tokens == 0
-        assert r.usage.completion_tokens == 208  # includes thinking volume
+        assert r.usage.completion_tokens == 208
         assert r.usage.billable_completion_tokens == 208
         assert r.content == "The answer is 42."
         assert r.reasoning_content == "Let me think step by step..."
@@ -586,6 +585,83 @@ class TestStreamedThinking:
         )
         assert [c async for c in sr] == ["Done"]
         assert sr.reasoning_content is None
+        await provider.close()
+
+
+# The usage of the example in Anthropic's thinking pricing docs.
+_THINKING_USAGE = {"input_tokens": 64, "output_tokens": 505}
+_THINKING_DETAILS = {"output_tokens_details": {"thinking_tokens": 163}}
+
+
+def _reply(usage: dict[str, Any]) -> dict[str, Any]:
+    return {**MOCK_RESPONSE, "usage": usage}
+
+
+class TestThinkingTokens:
+    @respx.mock
+    async def test_thinking_tokens_are_reported_apart(self) -> None:
+        respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=_reply({**_THINKING_USAGE, **_THINKING_DETAILS}))
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        r = await provider.complete(_HI, _CLAUDE)
+        assert r.usage.completion_tokens == 342
+        assert r.usage.reasoning_tokens == 163
+        await provider.close()
+
+    @respx.mock
+    async def test_stream_reports_thinking_tokens_apart(self) -> None:
+        respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(
+                200,
+                content=_sse(
+                    {"type": "message_start", "message": {"usage": {"input_tokens": 64}}},
+                    {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "4"}},
+                    {
+                        "type": "message_delta",
+                        "delta": {"stop_reason": "end_turn"},
+                        "usage": {"output_tokens": 505, **_THINKING_DETAILS},
+                    },
+                ),
+            )
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        sr = await provider.stream(_HI, _CLAUDE)
+        assert [c async for c in sr] == ["4"]
+        assert sr.usage.completion_tokens == 342
+        assert sr.usage.reasoning_tokens == 163
+        assert sr.usage.total_tokens == 569
+        await provider.close()
+
+    @respx.mock
+    async def test_thinking_tokens_do_not_change_cost_or_total(self) -> None:
+        route = respx.post(_ANTHROPIC_URL)
+        provider = AnthropicProvider(api_key="dummy-key")
+        route.mock(return_value=httpx.Response(200, json=_reply(_THINKING_USAGE)))
+        whole = await provider.complete(_HI, _CLAUDE)
+        route.mock(
+            return_value=httpx.Response(200, json=_reply({**_THINKING_USAGE, **_THINKING_DETAILS}))
+        )
+        split = await provider.complete(_HI, _CLAUDE)
+        assert split.usage.total_tokens == whole.usage.total_tokens == 569
+        assert split.usage.billable_completion_tokens == 505
+        assert split.cost_usd == pytest.approx(whole.cost_usd)
+        assert split.cost_usd > 0
+        await provider.close()
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "extra",
+        [{"output_tokens_details": None}, {"output_tokens_details": {"thinking_tokens": None}}],
+    )
+    async def test_a_null_breakdown_reads_as_no_thinking(self, extra: dict[str, Any]) -> None:
+        respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=_reply({**_THINKING_USAGE, **extra}))
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        r = await provider.complete(_HI, _CLAUDE)
+        assert r.usage.completion_tokens == 505
+        assert r.usage.reasoning_tokens == 0
         await provider.close()
 
 

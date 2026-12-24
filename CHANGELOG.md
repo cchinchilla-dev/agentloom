@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Claude's thinking tokens (#286): reported as reasoning tokens, apart from the reply's, as for OpenAI and Google; cost and total are unchanged.
+
 ### Fixed
 
+- Gateway token limit (#286): reasoning tokens count against `max_tpm`, which a reply that reasoned on OpenAI or Google debited only by its visible tokens.
 - Structured output on Anthropic (#284): the reply is no longer prefilled with `{`, which Claude 4.6 and later models refuse with a 400 and which turns thinking off on earlier ones.
 
 ## [0.5.2] - 2026-12-23

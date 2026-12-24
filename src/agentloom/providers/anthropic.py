@@ -84,6 +84,13 @@ def _max_tokens(requested: int | None, extras: dict[str, Any]) -> int:
     return int(budget) + 4096
 
 
+def _split_output(usage_data: dict[str, Any]) -> tuple[int, int]:
+    """The visible and the thinking part of ``output_tokens``, which counts both."""
+    details = usage_data.get("output_tokens_details") or {}
+    thinking = details.get("thinking_tokens", 0) or 0
+    return max(0, (usage_data.get("output_tokens", 0) or 0) - thinking), thinking
+
+
 def _drop_seed(kwargs: dict[str, Any]) -> None:
     """Take ``seed`` out of ``kwargs`` without sending it: the Messages API has none."""
     seed = kwargs.pop("seed", None)
@@ -268,15 +275,20 @@ class AnthropicProvider(BaseProvider):
                 reasoning_parts.append(block.get("thinking", "") or block.get("text", ""))
 
         usage_data = data.get("usage", {})
-        # Thinking bills inside ``output_tokens`` with no separate count: reasoning_tokens stays 0.
         input_tokens = usage_data.get("input_tokens", 0)
-        output_tokens = usage_data.get("output_tokens", 0)
+        completion_tokens, thinking_tokens = _split_output(usage_data)
         usage = TokenUsage(
             prompt_tokens=input_tokens,
-            completion_tokens=output_tokens,
-            total_tokens=input_tokens + output_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=input_tokens + usage_data.get("output_tokens", 0),
+            reasoning_tokens=thinking_tokens,
         )
-        cost = calculate_cost(model, usage.prompt_tokens, usage.completion_tokens)
+        cost = calculate_cost(
+            model,
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            reasoning_tokens=usage.reasoning_tokens,
+        )
 
         from agentloom.steps._tools import parse_tool_calls_from_anthropic
 
@@ -395,14 +407,21 @@ class AnthropicProvider(BaseProvider):
                         delta = data.get("delta", {})
                         sr.finish_reason = delta.get("stop_reason")
                         usage = data.get("usage", {})
-                        completion_tokens = usage.get("output_tokens", 0)
+                        # Only this last event carries ``output_tokens_details``.
+                        completion_tokens, thinking_tokens = _split_output(usage)
                         # Set now: the gateway wrapper reads usage as soon as the iterator ends.
                         sr.usage = TokenUsage(
                             prompt_tokens=prompt_tokens,
                             completion_tokens=completion_tokens,
-                            total_tokens=prompt_tokens + completion_tokens,
+                            total_tokens=prompt_tokens + usage.get("output_tokens", 0),
+                            reasoning_tokens=thinking_tokens,
                         )
-                        sr.cost_usd = calculate_cost(model, prompt_tokens, completion_tokens)
+                        sr.cost_usd = calculate_cost(
+                            model,
+                            prompt_tokens,
+                            completion_tokens,
+                            reasoning_tokens=thinking_tokens,
+                        )
                 if reasoning_parts:
                     sr.reasoning_content = "".join(reasoning_parts)
 

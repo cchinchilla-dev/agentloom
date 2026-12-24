@@ -132,7 +132,7 @@ In a [conversation](#conversations), attachments go with this step's user turn o
 | Google | `thinkingConfig` with the budget, the level and whether to include thoughts. |
 | Ollama | `think`, set to the `level`, or to `true` without one. `budget_tokens` is ignored. |
 
-- Reasoning tokens count in the step's tokens and are billed at the output price. OpenAI and Google report them apart; Anthropic and Ollama count them in the reply's tokens.
+- Reasoning tokens count in the step's tokens and are billed at the output price. OpenAI, Anthropic and Google report them apart, Claude 5 and later models even without a `thinking` block, since they reason by default; Ollama counts them in the reply's tokens.
 - With `capture_reasoning` on, the reasoning text reaches the step's result as `reasoning_content`, where `agentloom run --json` prints it, and is redacted when the step's `output` is. It doesn't reach the state or a recording. OpenAI doesn't return it.
 - OpenAI's reasoning models get `max_tokens` as `max_completion_tokens`, and no `temperature`. `gpt-5-chat` isn't one of them: it gets both as given.
 - [Agents](agents.md) don't take a `thinking` block.
