@@ -887,7 +887,12 @@ class _Scripted(BaseProvider):
         for item in self.script:
             if isinstance(item, BaseException):
                 raise item
-        return ProviderResponse(content="".join(self.script), model=model, provider=self.name)
+        return ProviderResponse(
+            content="".join(self.script),
+            model=model,
+            provider=self.name,
+            usage=self.usage or TokenUsage(),
+        )
 
     async def stream(self, messages: Any, model: str, **_kw: Any) -> StreamResponse:
         self.models.append(model)
@@ -1152,6 +1157,35 @@ class TestStreamFallsBackBeforeFirstChunk:
         sr = await gateway.stream(messages=_HI, model="m")
 
         assert sr.time_to_first_token_ms == 250.0
+
+
+class TestTokenLimitDebit:
+    @pytest.mark.parametrize(
+        ("completion", "reasoning"), [(342, 163), (0, 163)], ids=["split", "only-reasoning"]
+    )
+    @pytest.mark.parametrize("stream", [False, True], ids=["complete", "stream"])
+    async def test_reasoning_tokens_count_against_the_token_limit(
+        self, completion: int, reasoning: int, stream: bool
+    ) -> None:
+        usage = TokenUsage(
+            prompt_tokens=64,
+            completion_tokens=completion,
+            total_tokens=64 + completion + reasoning,
+            reasoning_tokens=reasoning,
+        )
+        gateway = ProviderGateway()
+        gateway.register(_Scripted("first", ["a"], usage=usage))
+        limiter = gateway._providers[0].rate_limiter
+        assert limiter is not None
+        limiter.consume_response_tokens = AsyncMock()  # type: ignore[method-assign]
+
+        if stream:
+            sr = await gateway.stream(messages=_HI, model="m")
+            [c async for c in sr]
+        else:
+            await gateway.complete(messages=_HI, model="m")
+
+        limiter.consume_response_tokens.assert_awaited_once_with(completion + reasoning)
 
 
 class TestStreamRateLimitAfterFirstChunk:
