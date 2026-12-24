@@ -124,14 +124,14 @@ class TokenUsage(BaseModel):
 
     ``reasoning_tokens`` is populated only when the provider reports a
     separate reasoning / thinking token count — OpenAI o-series via
-    ``completion_tokens_details.reasoning_tokens`` and Gemini 2.5+ via
-    ``usageMetadata.thoughtsTokenCount``. Anthropic and Ollama do not
-    expose a separate count (Anthropic rolls thinking into
-    ``output_tokens``; Ollama emits a single ``eval_count``), so the
-    field stays ``0`` for those providers — the chain-of-thought trace
-    is surfaced via ``ProviderResponse.reasoning_content``. When
-    populated, providers bill these tokens at the output rate, so
-    cost calculation must include them.
+    ``completion_tokens_details.reasoning_tokens``, Gemini 2.5+ via
+    ``usageMetadata.thoughtsTokenCount`` and Anthropic via
+    ``usage.output_tokens_details.thinking_tokens``. Ollama does not
+    expose a separate count (it emits a single ``eval_count``), so the
+    field stays ``0`` for it. The chain-of-thought trace is surfaced
+    via ``ProviderResponse.reasoning_content``. When populated,
+    providers bill these tokens at the output rate, so cost
+    calculation must include them.
     """
 
     prompt_tokens: int = 0
