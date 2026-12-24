@@ -128,7 +128,7 @@ In a [conversation](#conversations), attachments go with this step's user turn o
 | Provider | What AgentLoom sends |
 |----------|----------------------|
 | OpenAI | `reasoning_effort`, set to the `level`, on the o-series and GPT-5 models, which reason on their own, except `o1-mini` and `gpt-5-chat`. Nothing without a `level`, or on other models. `budget_tokens` is ignored. |
-| Anthropic | `thinking` with `budget_tokens`, which a step on a Claude model must set, or it fails at load. `level` is ignored. Without `max_tokens`, AgentLoom sends the budget plus 4096; one that isn't above the budget fails at load. |
+| Anthropic | Adaptive `thinking` on Claude 4.6 and later models, where Claude decides how much to reason, with its text summarized when `capture_reasoning` is on. Claude 4.5 and earlier models get `thinking` with `budget_tokens`, which a step on them must set, or it fails at load; there, a `max_tokens` that isn't above the budget fails at load too. `level` is ignored. Without `max_tokens`, AgentLoom sends the budget plus 4096. |
 | Google | `thinkingConfig` with the budget, the level and whether to include thoughts. |
 | Ollama | `think`, set to the `level`, or to `true` without one. `budget_tokens` is ignored. |
 

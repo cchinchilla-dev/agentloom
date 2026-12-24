@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 
+from agentloom.core.models import takes_thinking_budget
 from agentloom.core.results import TokenUsage
 from agentloom.exceptions import ProviderError, UnsupportedRequestError
 from agentloom.providers._http import (
@@ -53,35 +54,40 @@ _ANTHROPIC_EXTRA_PAYLOAD_KEYS = frozenset(
 )
 
 
-def _translate_thinking_config(extras: dict[str, Any]) -> bool:
+def _translate_thinking_config(extras: dict[str, Any], model: str) -> tuple[bool, int]:
     """Convert a ``ThinkingConfig`` extra into Anthropic's ``thinking`` payload.
 
     Mutates ``extras`` in place and returns whether the caller wants the
-    chain-of-thought trace exposed via ``ProviderResponse.reasoning_content``.
-    Defaults to ``True`` so callers that don't pass a ``ThinkingConfig`` keep
-    receiving thinking blocks when the provider returns them. A raw
+    chain-of-thought trace exposed via ``ProviderResponse.reasoning_content``,
+    and the thinking budget to leave room for in a default ``max_tokens``.
+    Capture defaults to ``True`` so callers that don't pass a ``ThinkingConfig``
+    keep receiving thinking blocks when the provider returns them. A raw
     ``thinking`` dict the caller already provided wins over the config.
     """
     cfg = extras.pop("thinking_config", None)
     capture = True if cfg is None else bool(getattr(cfg, "capture_reasoning", True))
+    raw = extras.get("thinking")
+    if raw is not None:
+        return capture, int((raw or {}).get("budget_tokens") or 0)
     if cfg is None or not getattr(cfg, "enabled", False):
-        return capture
-    if "thinking" in extras:
-        return capture
-    payload: dict[str, Any] = {"type": "enabled"}
-    budget = getattr(cfg, "budget_tokens", None)
-    if budget is not None:
-        payload["budget_tokens"] = budget
+        return capture, 0
+    budget = getattr(cfg, "budget_tokens", None) or 0
+    if takes_thinking_budget(model):
+        payload: dict[str, Any] = {"type": "enabled"}
+        if budget:
+            payload["budget_tokens"] = budget
+    else:
+        # Adaptive thinking hides its text unless asked, from Claude 4.7 on.
+        payload = {"type": "adaptive", "display": "summarized" if capture else "omitted"}
     extras["thinking"] = payload
-    return capture
+    return capture, int(budget)
 
 
-def _max_tokens(requested: int | None, extras: dict[str, Any]) -> int:
+def _max_tokens(requested: int | None, budget: int) -> int:
     """``max_tokens``, or a default that leaves the same room above a thinking budget."""
     if requested:
         return requested
-    budget = (extras.get("thinking") or {}).get("budget_tokens") or 0
-    return int(budget) + 4096
+    return budget + 4096
 
 
 def _split_output(usage_data: dict[str, Any]) -> tuple[int, int]:
@@ -221,7 +227,7 @@ class AnthropicProvider(BaseProvider):
         extras = validate_extra_kwargs(
             "anthropic", "complete", kwargs, _ANTHROPIC_EXTRA_PAYLOAD_KEYS
         )
-        capture_reasoning = _translate_thinking_config(extras)
+        capture_reasoning, thinking_budget = _translate_thinking_config(extras, model)
         if agentloom_tools and agentloom_tool_choice != "none":
             # "none" leaves ``tools`` off the request, so the model cannot call them.
             from agentloom.steps._tools import (
@@ -246,7 +252,7 @@ class AnthropicProvider(BaseProvider):
         payload: dict[str, Any] = {
             "model": model,
             "messages": filtered_messages,
-            "max_tokens": _max_tokens(max_tokens, extras),
+            "max_tokens": _max_tokens(max_tokens, thinking_budget),
             **extras,
         }
         if system_prompt:
@@ -326,7 +332,7 @@ class AnthropicProvider(BaseProvider):
         agentloom_step_id = kwargs.pop("agentloom_step_id", "") or ""
         _drop_seed(kwargs)
         extras = validate_extra_kwargs("anthropic", "stream", kwargs, _ANTHROPIC_EXTRA_PAYLOAD_KEYS)
-        capture_reasoning = _translate_thinking_config(extras)
+        capture_reasoning, thinking_budget = _translate_thinking_config(extras, model)
         if agentloom_tools and agentloom_tool_choice != "none":
             from agentloom.steps._tools import (
                 translate_tool_choice_for_anthropic,
@@ -349,7 +355,7 @@ class AnthropicProvider(BaseProvider):
         payload: dict[str, Any] = {
             "model": model,
             "messages": filtered_messages,
-            "max_tokens": _max_tokens(max_tokens, extras),
+            "max_tokens": _max_tokens(max_tokens, thinking_budget),
             "stream": True,
             **extras,
         }

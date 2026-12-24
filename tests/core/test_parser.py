@@ -715,7 +715,7 @@ class TestAnthropicThinkingBudget:
         with pytest.raises(PydanticValidationError, match="max_tokens"):
             _loaded(
                 {"model": "gpt-4o"},
-                {"model": "claude-x", "max_tokens": 100, "thinking": self.THINKING},
+                {"model": "claude-sonnet-4-5", "max_tokens": 100, "thinking": self.THINKING},
             )
 
     def test_above_the_budget_loads(self) -> None:
@@ -732,6 +732,12 @@ class TestAnthropicThinkingBudget:
     def test_no_budget_on_the_default_model_of_anthropic_fails_at_load(self) -> None:
         with pytest.raises(PydanticValidationError, match="needs budget_tokens"):
             _loaded({"provider": "anthropic"}, {"thinking": {"enabled": True, "level": "high"}})
+
+    @pytest.mark.parametrize(
+        "thinking", [{"enabled": True}, {"enabled": True, "budget_tokens": 4000}]
+    )
+    def test_no_budget_needed_at_load_on_adaptive_models(self, thinking: dict[str, Any]) -> None:
+        _loaded({"model": "claude-haiku-5-5"}, {"max_tokens": 100, "thinking": thinking})
 
     def test_no_budget_elsewhere_loads(self) -> None:
         _loaded({"model": "o3"}, {"thinking": {"enabled": True, "level": "high"}})
