@@ -826,6 +826,119 @@ class TestForcedToolChoice:
         await provider.close()
 
 
+class TestTemperature:
+    """Claude 4.7 and later, and any Claude model thinking, take only the default temperature."""
+
+    @pytest.mark.parametrize(
+        ("model", "takes"),
+        [
+            ("claude-haiku-4-5-20251001", True),
+            ("claude-sonnet-4-5", True),
+            ("claude-opus-4-6", True),
+            ("us.anthropic.claude-sonnet-4-6-v1:0", True),
+            ("claude-3-7-sonnet-latest", True),
+            ("claude-opus-4-7", False),
+            ("claude-haiku-5-5", False),
+            ("claude-mythos-preview", False),
+            ("us.anthropic.claude-sonnet-5-5-v1:0", False),
+        ],
+    )
+    def test_which_models_take_a_temperature(self, model: str, takes: bool) -> None:
+        from agentloom.providers.anthropic import takes_temperature
+
+        assert takes_temperature(model) is takes
+
+    @respx.mock
+    @pytest.mark.parametrize("stream", [False, True])
+    @pytest.mark.parametrize(
+        "model", ["claude-haiku-5-5", "claude-opus-4-7", "claude-mythos-preview"]
+    )
+    async def test_temperature_is_not_sent_to_models_that_refuse_it(
+        self, model: str, stream: bool
+    ) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+            if not stream
+            else httpx.Response(200, content=b"")
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        if stream:
+            [c async for c in await provider.stream(_HI, model, temperature=0.0)]
+        else:
+            await provider.complete(_HI, model, temperature=0.0)
+        assert "temperature" not in json.loads(route.calls[0].request.content)
+        await provider.close()
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("model", "thinking"),
+        [
+            ("claude-opus-4-6", {"thinking_config": ThinkingConfig(enabled=True)}),
+            (
+                "claude-sonnet-4-5",
+                {"thinking_config": ThinkingConfig(enabled=True, budget_tokens=2000)},
+            ),
+            ("claude-haiku-4-5", {"thinking": {"type": "enabled", "budget_tokens": 2000}}),
+        ],
+    )
+    async def test_temperature_is_not_sent_with_thinking_on_4_6(
+        self, model: str, thinking: dict[str, Any]
+    ) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        await provider.complete(_HI, model, temperature=0.2, **thinking)
+        assert "temperature" not in json.loads(route.calls[0].request.content)
+        await provider.close()
+
+    @respx.mock
+    @pytest.mark.parametrize("stream", [False, True])
+    @pytest.mark.parametrize(
+        ("model", "extras"),
+        [
+            ("claude-opus-4-6", {}),
+            ("claude-haiku-4-5-20251001", {}),
+            ("claude-sonnet-4-6", {"thinking": {"type": "disabled"}}),
+            ("claude-opus-4-6", {"thinking_config": ThinkingConfig(enabled=False)}),
+        ],
+    )
+    async def test_other_models_keep_the_temperature(
+        self, model: str, extras: dict[str, Any], stream: bool
+    ) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+            if not stream
+            else httpx.Response(200, content=b"")
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        if stream:
+            [c async for c in await provider.stream(_HI, model, temperature=0.0, **extras)]
+        else:
+            await provider.complete(_HI, model, temperature=0.0, **extras)
+        assert json.loads(route.calls[0].request.content)["temperature"] == 0.0
+        await provider.close()
+
+    @respx.mock
+    async def test_no_temperature_sends_none(self) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        await provider.complete(_HI, "claude-opus-4-6")
+        assert "temperature" not in json.loads(route.calls[0].request.content)
+        await provider.close()
+
+    @respx.mock
+    async def test_a_dropped_temperature_is_logged(self, caplog: pytest.LogCaptureFixture) -> None:
+        respx.post(_ANTHROPIC_URL).mock(return_value=httpx.Response(200, json=MOCK_RESPONSE))
+        provider = AnthropicProvider(api_key="dummy-key")
+        with caplog.at_level(logging.DEBUG, logger="agentloom.providers.anthropic"):
+            await provider.complete(_HI, "claude-haiku-5-5", temperature=0.3)
+        assert "Dropping temperature=0.3: claude-haiku-5-5" in caplog.text
+        await provider.close()
+
+
 class TestSeed:
     """The Messages API has no seed: the adapter takes one and leaves it out of the request."""
 

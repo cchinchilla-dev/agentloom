@@ -116,6 +116,27 @@ def _tool_choice(
     raise UnsupportedRequestError("anthropic", f"a forced tool_choice is refused {reason}")
 
 
+# Claude 4.6 models take a temperature without thinking; later ones only their default of 1
+_TEMPERATURE_4_6_MODELS = ("claude-opus-4-6", "claude-sonnet-4-6")
+
+
+def takes_temperature(model: str) -> bool:
+    """Whether a Claude model takes a ``temperature`` other than 1, with thinking off."""
+    return takes_thinking_budget(model) or any(f in model for f in _TEMPERATURE_4_6_MODELS)
+
+
+def _add_temperature(
+    payload: dict[str, Any], model: str, temperature: float | None, thinking: Any
+) -> None:
+    """Add ``temperature``, unless the model or its thinking accepts only the default."""
+    if temperature is None:
+        return
+    if takes_temperature(model) and (thinking or {}).get("type") in (None, "disabled"):
+        payload["temperature"] = temperature
+        return
+    logger.debug("Dropping temperature=%s: %s accepts only its default here", temperature, model)
+
+
 def _max_tokens(requested: int | None, budget: int) -> int:
     """``max_tokens``, or a default that leaves the same room above a thinking budget."""
     if requested:
@@ -289,8 +310,7 @@ class AnthropicProvider(BaseProvider):
         }
         if system_prompt:
             payload["system"] = system_prompt
-        if temperature is not None:
-            payload["temperature"] = temperature
+        _add_temperature(payload, model, temperature, extras.get("thinking"))
 
         try:
             response = await self._client.post("/messages", json=payload)
@@ -392,8 +412,7 @@ class AnthropicProvider(BaseProvider):
         }
         if system_prompt:
             payload["system"] = system_prompt
-        if temperature is not None:
-            payload["temperature"] = temperature
+        _add_temperature(payload, model, temperature, extras.get("thinking"))
 
         sr = StreamResponse(model=model, provider="anthropic")
         prompt_tokens = 0
