@@ -28,7 +28,7 @@ An `llm_call` step sends one request to a model and writes the reply to the stat
 | `prompt` | required | The user turn, a [template](state-and-templates.md#templates). Optional only with a `conversation`. |
 | `system_prompt` | none | The system message, a template too. |
 | `model` | `config.model` | The model of this step. It wins over `--model`, which only changes `config.model`. |
-| `temperature` | the provider's | Sent as given, without a range check. |
+| `temperature` | the provider's | Sent as given, without a range check, except where the model takes only its default: OpenAI's reasoning models, Claude 4.7 and later models, and any Claude model with `thinking` on. |
 | `max_tokens` | the provider's | The reply's token limit. Anthropic requires one, so AgentLoom sends 4096 when it is unset, plus the reasoning budget if there is one. |
 | `stream` | `config.stream` | Stream the reply as it is written. See [Streaming](#streaming). |
 | `attachments` | none | Images, PDFs and audio sent with the prompt. See [Attachments](#attachments). |
@@ -135,6 +135,7 @@ In a [conversation](#conversations), attachments go with this step's user turn o
 - Reasoning tokens count in the step's tokens and are billed at the output price. OpenAI, Anthropic and Google report them apart, Claude 5 and later models even without a `thinking` block, since they reason by default; Ollama counts them in the reply's tokens.
 - With `capture_reasoning` on, the reasoning text reaches the step's result as `reasoning_content`, where `agentloom run --json` prints it, and is redacted when the step's `output` is. It doesn't reach the state or a recording. OpenAI doesn't return it.
 - OpenAI's reasoning models get `max_tokens` as `max_completion_tokens`, and no `temperature`. `gpt-5-chat` isn't one of them: it gets both as given.
+- Claude models with `thinking` on get no `temperature`, nor do Claude 4.7 and later models, which accept only their default.
 - [Agents](agents.md) don't take a `thinking` block.
 
 ## Tool calling

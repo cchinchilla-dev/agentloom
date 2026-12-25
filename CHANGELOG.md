@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Temperature on Claude (#293): no longer sent to Claude 4.7 and later models, nor with thinking on, where Claude accepts only its default and refused the request.
 - Forced tool calls on Claude (#292): an agent's `final_result` is no longer forced on the Claude models that refuse a forced tool call, and a forced `tool_choice` those models or a thinking budget refuse fails before the request.
 - Thinking on Claude (#291): Claude 4.6 and later models get adaptive thinking, which they need from 4.7 on, and return its summary; `budget_tokens` is required only on earlier models.
 - Gateway token limit (#286): reasoning tokens count against `max_tpm`, which a reply that reasoned on OpenAI or Google debited only by its visible tokens.
