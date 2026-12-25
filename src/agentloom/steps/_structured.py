@@ -453,6 +453,11 @@ class _OutputTool(ToolDefinition):
         return self._strict
 
 
+def is_output_tool(tool: ToolDefinition) -> bool:
+    """Whether *tool* is the loop's output tool, not a declared tool that shares its name."""
+    return isinstance(tool, _OutputTool)
+
+
 def _resolve_root_ref(schema: dict[str, Any]) -> dict[str, Any]:
     """Resolve a root local ``$ref`` to its definition, keeping the root's other keys.
 
@@ -486,6 +491,7 @@ __all__ = [
     "extract_parsed",
     "format_output_feedback",
     "format_validation_feedback",
+    "is_output_tool",
     "load_pydantic_model",
     "output_tool",
     "schema_dict_for",

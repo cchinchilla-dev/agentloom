@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from agentloom.core.models import OUTPUT_TOOL, takes_thinking_budget
+from agentloom.core.models import takes_thinking_budget
 from agentloom.core.results import TokenUsage
 from agentloom.exceptions import ProviderError, UnsupportedRequestError
 from agentloom.providers._http import (
@@ -100,6 +100,7 @@ def _tool_choice(
     choice: Any, tools: list[Any], model: str, thinking: dict[str, Any] | None
 ) -> dict[str, Any] | None:
     """Anthropic's ``tool_choice``, unforced where the model or a thinking budget refuses it."""
+    from agentloom.steps._structured import is_output_tool
     from agentloom.steps._tools import translate_tool_choice_for_anthropic
 
     mapped: dict[str, Any] | None = translate_tool_choice_for_anthropic(choice or "auto")
@@ -108,7 +109,7 @@ def _tool_choice(
     budget = (thinking or {}).get("type") == "enabled"
     if not budget and not refuses_forced_tool_choice(model):
         return mapped
-    if any(tool.name == OUTPUT_TOOL for tool in tools):
+    if any(is_output_tool(tool) for tool in tools):
         # The tool loop reminds a model that answers in text to reply through the output tool.
         return {"type": "auto"}
     reason = "with a thinking budget" if budget else f"on {model}"

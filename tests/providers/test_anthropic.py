@@ -10,9 +10,10 @@ import httpx
 import pytest
 import respx
 
-from agentloom.core.models import ThinkingConfig, ToolDefinition
+from agentloom.core.models import ResponseSchema, ThinkingConfig, ToolDefinition
 from agentloom.exceptions import ProviderError, UnsupportedRequestError
 from agentloom.providers.anthropic import AnthropicProvider
+from agentloom.steps._structured import output_tool
 
 MOCK_RESPONSE = {
     "content": [{"type": "text", "text": "Hi there!"}],
@@ -641,7 +642,8 @@ class TestAdaptiveThinking:
 
 
 _LOOKUP = ToolDefinition(name="lookup", description="Look a key up.", parameters={"type": "object"})
-_REPLY = ToolDefinition(name="final_result", description="Reply.", parameters={"type": "object"})
+_REPLY = output_tool(ResponseSchema(type="json_schema", schema={"type": "object"}), "s")
+_DECLARED_REPLY = ToolDefinition(name="final_result", description="A declared tool.")
 
 
 class TestForcedToolChoice:
@@ -723,6 +725,27 @@ class TestForcedToolChoice:
                 _HI,
                 "claude-sonnet-5-5",
                 agentloom_tools=[_LOOKUP],
+                agentloom_tool_choice=choice,
+            )
+        assert not route.called
+        await provider.close()
+
+    @respx.mock
+    @pytest.mark.parametrize("stream", [False, True])
+    @pytest.mark.parametrize("choice", ["required", {"name": "lookup"}])
+    async def test_a_declared_final_result_keeps_an_explicit_force_unsupported(
+        self, choice: Any, stream: bool
+    ) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        call = provider.stream if stream else provider.complete
+        with pytest.raises(UnsupportedRequestError, match="refused on claude-sonnet-5-5"):
+            await call(
+                _HI,
+                "claude-sonnet-5-5",
+                agentloom_tools=[_LOOKUP, _DECLARED_REPLY],
                 agentloom_tool_choice=choice,
             )
         assert not route.called
