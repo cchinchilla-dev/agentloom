@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
 
-from agentloom.core.models import takes_thinking_budget
+from agentloom.core.models import OUTPUT_TOOL, takes_thinking_budget
 from agentloom.core.results import TokenUsage
 from agentloom.exceptions import ProviderError, UnsupportedRequestError
 from agentloom.providers._http import (
@@ -82,6 +83,36 @@ def _translate_thinking_config(extras: dict[str, Any], model: str) -> tuple[bool
         payload = {"type": "adaptive", "display": "summarized" if capture else "omitted"}
     extras["thinking"] = payload
     return capture, int(budget)
+
+
+# Fable 5 and Mythos 5 accept a forced choice, so a date after "-5-" must not match
+_REFUSES_FORCED_TOOL_CHOICE = re.compile(
+    r"claude-(?:fable|mythos)-5-[12](?!\d)|claude-(?:opus|sonnet)-5-[56](?!\d)"
+)
+
+
+def refuses_forced_tool_choice(model: str) -> bool:
+    """Whether a Claude model refuses ``tool_choice`` ``any`` or ``tool`` on every request."""
+    return _REFUSES_FORCED_TOOL_CHOICE.search(model) is not None
+
+
+def _tool_choice(
+    choice: Any, tools: list[Any], model: str, thinking: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """Anthropic's ``tool_choice``, unforced where the model or a thinking budget refuses it."""
+    from agentloom.steps._tools import translate_tool_choice_for_anthropic
+
+    mapped: dict[str, Any] | None = translate_tool_choice_for_anthropic(choice or "auto")
+    if mapped is None or mapped["type"] == "auto":
+        return mapped
+    budget = (thinking or {}).get("type") == "enabled"
+    if not budget and not refuses_forced_tool_choice(model):
+        return mapped
+    if any(tool.name == OUTPUT_TOOL for tool in tools):
+        # The tool loop reminds a model that answers in text to reply through the output tool.
+        return {"type": "auto"}
+    reason = "with a thinking budget" if budget else f"on {model}"
+    raise UnsupportedRequestError("anthropic", f"a forced tool_choice is refused {reason}")
 
 
 def _max_tokens(requested: int | None, budget: int) -> int:
@@ -231,13 +262,12 @@ class AnthropicProvider(BaseProvider):
         capture_reasoning, thinking_budget = _translate_thinking_config(extras, model)
         if agentloom_tools and agentloom_tool_choice != "none":
             # "none" leaves ``tools`` off the request, so the model cannot call them.
-            from agentloom.steps._tools import (
-                translate_tool_choice_for_anthropic,
-                translate_tools_for_anthropic,
-            )
+            from agentloom.steps._tools import translate_tools_for_anthropic
 
             extras["tools"] = translate_tools_for_anthropic(agentloom_tools)
-            mapped_choice = translate_tool_choice_for_anthropic(agentloom_tool_choice or "auto")
+            mapped_choice = _tool_choice(
+                agentloom_tool_choice, agentloom_tools, model, extras.get("thinking")
+            )
             if mapped_choice is not None:
                 extras["tool_choice"] = mapped_choice
         system_prompt, filtered_messages = self._format_messages(messages)
@@ -335,13 +365,12 @@ class AnthropicProvider(BaseProvider):
         extras = validate_extra_kwargs("anthropic", "stream", kwargs, _ANTHROPIC_EXTRA_PAYLOAD_KEYS)
         capture_reasoning, thinking_budget = _translate_thinking_config(extras, model)
         if agentloom_tools and agentloom_tool_choice != "none":
-            from agentloom.steps._tools import (
-                translate_tool_choice_for_anthropic,
-                translate_tools_for_anthropic,
-            )
+            from agentloom.steps._tools import translate_tools_for_anthropic
 
             extras["tools"] = translate_tools_for_anthropic(agentloom_tools)
-            mapped_choice = translate_tool_choice_for_anthropic(agentloom_tool_choice or "auto")
+            mapped_choice = _tool_choice(
+                agentloom_tool_choice, agentloom_tools, model, extras.get("thinking")
+            )
             if mapped_choice is not None:
                 extras["tool_choice"] = mapped_choice
         system_prompt, filtered_messages = self._format_messages(messages)
