@@ -73,9 +73,10 @@ def _translate_thinking_config(extras: dict[str, Any], model: str) -> tuple[bool
         return capture, 0
     budget = getattr(cfg, "budget_tokens", None) or 0
     if takes_thinking_budget(model):
-        payload: dict[str, Any] = {"type": "enabled"}
-        if budget:
-            payload["budget_tokens"] = budget
+        if not budget:
+            # The load check misses a step aliased onto such a model; refuse before the API does.
+            raise UnsupportedRequestError("anthropic", f"thinking on {model} needs budget_tokens")
+        payload: dict[str, Any] = {"type": "enabled", "budget_tokens": budget}
     else:
         # Adaptive thinking hides its text unless asked, from Claude 4.7 on.
         payload = {"type": "adaptive", "display": "summarized" if capture else "omitted"}

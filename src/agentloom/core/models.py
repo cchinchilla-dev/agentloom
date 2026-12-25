@@ -127,9 +127,11 @@ _THINKING_BUDGET_MODELS = (
     "claude-opus-4-1",
     "claude-opus-4-2025",
     "claude-opus-4-5",
+    "claude-opus-4@",
     "claude-sonnet-4-0",
     "claude-sonnet-4-2025",
     "claude-sonnet-4-5",
+    "claude-sonnet-4@",
 )
 
 

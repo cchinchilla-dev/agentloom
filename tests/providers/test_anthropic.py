@@ -522,6 +522,8 @@ class TestAdaptiveThinking:
             "claude-sonnet-4-20250514",
             "claude-3-7-sonnet-latest",
             "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "claude-opus-4@20250514",
+            "claude-sonnet-4@20250514",
         ],
     )
     def test_a_budget_on_models_before_4_6(self, model: str) -> None:
@@ -599,6 +601,43 @@ class TestAdaptiveThinking:
         assert sent["thinking"] == {"type": "adaptive"}
         assert sent["max_tokens"] == 4096
         await provider.close()
+
+    @respx.mock
+    @pytest.mark.parametrize("stream", [False, True])
+    async def test_a_budget_model_without_a_budget_is_refused_before_the_api(
+        self, stream: bool
+    ) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        call = provider.stream if stream else provider.complete
+        with pytest.raises(UnsupportedRequestError, match="claude-sonnet-4-5 needs budget_tokens"):
+            await call(_HI, "claude-sonnet-4-5", thinking_config=ThinkingConfig(enabled=True))
+        assert not route.called
+        await provider.close()
+
+    @respx.mock
+    async def test_an_alias_onto_a_budget_model_leaves_the_circuit_closed(self) -> None:
+        from agentloom.providers.gateway import ProviderGateway
+
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        gateway = ProviderGateway()
+        gateway.register(
+            AnthropicProvider(api_key="dummy-key"),
+            model_aliases={"claude-haiku-5-5": "claude-sonnet-4-5"},
+        )
+        with pytest.raises(UnsupportedRequestError):
+            await gateway.complete(
+                messages=_HI,
+                model="claude-haiku-5-5",
+                thinking_config=ThinkingConfig(enabled=True),
+            )
+        assert not route.called
+        assert gateway._providers[0].circuit_breaker.failure_count == 0
+        await gateway.close()
 
 
 class TestSeed:
