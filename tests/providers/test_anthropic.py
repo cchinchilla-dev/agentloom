@@ -325,7 +325,7 @@ class TestAnthropicReasoning:
         provider = AnthropicProvider(api_key="k")
         await provider.complete(
             messages=[{"role": "user", "content": "solve"}],
-            model="claude-opus-4",
+            model="claude-opus-4-5",
             thinking_config=ThinkingConfig(enabled=True, budget_tokens=2048),
         )
         assert route.called
@@ -345,7 +345,7 @@ class TestAnthropicReasoning:
         provider = AnthropicProvider(api_key="k")
         await provider.complete(
             messages=[{"role": "user", "content": "solve"}],
-            model="claude-opus-4",
+            model="claude-opus-4-5",
             thinking={"type": "enabled", "budget_tokens": 4096},
         )
         sent_payload = json.loads(route.calls[0].request.content)
@@ -360,7 +360,7 @@ class TestAnthropicReasoning:
         from agentloom.core.models import ThinkingConfig
 
         sse = (
-            'data: {"type":"message_start","message":{"model":"claude-opus-4",'
+            'data: {"type":"message_start","message":{"model":"claude-opus-4-5",'
             '"usage":{"input_tokens":3}}}\n\n'
             'data: {"type":"content_block_delta","delta":{"text":"hi"}}\n\n'
             'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},'
@@ -372,7 +372,7 @@ class TestAnthropicReasoning:
         provider = AnthropicProvider(api_key="k")
         sr = await provider.stream(
             messages=[{"role": "user", "content": "solve"}],
-            model="claude-opus-4",
+            model="claude-opus-4-5",
             thinking_config=ThinkingConfig(enabled=True, budget_tokens=1024),
         )
         async for _ in sr:
@@ -393,7 +393,7 @@ class TestAnthropicReasoning:
             "thinking": {"type": "enabled", "budget_tokens": 9999},
             "thinking_config": ThinkingConfig(enabled=True, budget_tokens=128),
         }
-        _translate_thinking_config(extras)
+        assert _translate_thinking_config(extras, "claude-haiku-5-5") == (True, 9999)
         assert extras["thinking"] == {"type": "enabled", "budget_tokens": 9999}
         assert "thinking_config" not in extras
 
@@ -490,6 +490,154 @@ class TestMaxTokensWithThinking:
         await provider.complete(_HI, _CLAUDE)
         assert json.loads(route.calls[0].request.content)["max_tokens"] == 4096
         await provider.close()
+
+
+_ADAPTIVE = {"type": "adaptive", "display": "summarized"}
+
+
+class TestAdaptiveThinking:
+    """Claude 4.6 and later refuse a budget, and the models before them refuse adaptive thinking."""
+
+    @pytest.mark.parametrize(
+        "model",
+        [
+            "claude-haiku-5-5",
+            "claude-opus-4-7",
+            "claude-opus-4-6",
+            "claude-mythos-preview",
+            "us.anthropic.claude-sonnet-5-5",
+        ],
+    )
+    def test_adaptive_thinking_on_models_that_refuse_a_budget(self, model: str) -> None:
+        from agentloom.core.models import takes_thinking_budget
+
+        assert not takes_thinking_budget(model)
+
+    @pytest.mark.parametrize(
+        "model",
+        [
+            "claude-haiku-4-5-20251001",
+            "claude-sonnet-4-5",
+            "claude-opus-4-1",
+            "claude-sonnet-4-20250514",
+            "claude-3-7-sonnet-latest",
+            "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "claude-opus-4@20250514",
+            "claude-sonnet-4@20250514",
+        ],
+    )
+    def test_a_budget_on_models_before_4_6(self, model: str) -> None:
+        from agentloom.core.models import takes_thinking_budget
+
+        assert takes_thinking_budget(model)
+
+    @respx.mock
+    async def test_an_adaptive_model_gets_no_budget(self) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        await provider.complete(
+            _HI, "claude-haiku-5-5", thinking_config=ThinkingConfig(enabled=True)
+        )
+        assert json.loads(route.calls[0].request.content)["thinking"] == _ADAPTIVE
+        await provider.close()
+
+    @respx.mock
+    async def test_a_stream_gets_adaptive_thinking_too(self) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(return_value=httpx.Response(200, content=b""))
+        provider = AnthropicProvider(api_key="dummy-key")
+        sr = await provider.stream(
+            _HI, "claude-opus-4-7", thinking_config=ThinkingConfig(enabled=True)
+        )
+        [c async for c in sr]
+        assert json.loads(route.calls[0].request.content)["thinking"] == _ADAPTIVE
+        await provider.close()
+
+    @respx.mock
+    async def test_capture_off_asks_for_omitted_display(self) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        await provider.complete(
+            _HI,
+            "claude-haiku-5-5",
+            thinking_config=ThinkingConfig(enabled=True, capture_reasoning=False),
+        )
+        sent = json.loads(route.calls[0].request.content)["thinking"]
+        assert sent == {"type": "adaptive", "display": "omitted"}
+        await provider.close()
+
+    @respx.mock
+    async def test_a_budget_is_not_sent_but_leaves_room_in_max_tokens(self) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        await provider.complete(
+            _HI,
+            "claude-haiku-5-5",
+            thinking_config=ThinkingConfig(enabled=True, budget_tokens=2000),
+        )
+        sent = json.loads(route.calls[0].request.content)
+        assert sent["thinking"] == _ADAPTIVE
+        assert sent["max_tokens"] == 6096
+        await provider.close()
+
+    @respx.mock
+    async def test_a_raw_thinking_dict_still_wins(self) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        await provider.complete(
+            _HI,
+            "claude-haiku-5-5",
+            thinking={"type": "adaptive"},
+            thinking_config=ThinkingConfig(enabled=True, budget_tokens=2000),
+        )
+        sent = json.loads(route.calls[0].request.content)
+        assert sent["thinking"] == {"type": "adaptive"}
+        assert sent["max_tokens"] == 4096
+        await provider.close()
+
+    @respx.mock
+    @pytest.mark.parametrize("stream", [False, True])
+    async def test_a_budget_model_without_a_budget_is_refused_before_the_api(
+        self, stream: bool
+    ) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        call = provider.stream if stream else provider.complete
+        with pytest.raises(UnsupportedRequestError, match="claude-sonnet-4-5 needs budget_tokens"):
+            await call(_HI, "claude-sonnet-4-5", thinking_config=ThinkingConfig(enabled=True))
+        assert not route.called
+        await provider.close()
+
+    @respx.mock
+    async def test_an_alias_onto_a_budget_model_leaves_the_circuit_closed(self) -> None:
+        from agentloom.providers.gateway import ProviderGateway
+
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        gateway = ProviderGateway()
+        gateway.register(
+            AnthropicProvider(api_key="dummy-key"),
+            model_aliases={"claude-haiku-5-5": "claude-sonnet-4-5"},
+        )
+        with pytest.raises(UnsupportedRequestError):
+            await gateway.complete(
+                messages=_HI,
+                model="claude-haiku-5-5",
+                thinking_config=ThinkingConfig(enabled=True),
+            )
+        assert not route.called
+        assert gateway._providers[0].circuit_breaker.failure_count == 0
+        await gateway.close()
 
 
 class TestSeed:

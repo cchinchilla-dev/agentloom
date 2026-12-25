@@ -90,7 +90,9 @@ class ThinkingConfig(BaseModel):
 
     - **OpenAI o-series and GPT-5** — reasoning is implicit in the model name;
       ``level`` is sent as ``reasoning_effort``, the rest is ignored.
-    - **Anthropic** — sends ``thinking: {type: "enabled", budget_tokens}``.
+    - **Anthropic** — sends ``thinking: {type: "adaptive"}`` to Claude 4.6
+      and later, with ``display`` from ``capture_reasoning``; earlier models
+      (see ``takes_thinking_budget``) get ``{type: "enabled", budget_tokens}``.
     - **Google Gemini 2.5+** — sends ``generationConfig.thinkingConfig``
       with ``thinkingBudget`` (from ``budget_tokens``), ``thinkingLevel``
       (from ``level``), ``includeThoughts`` (from ``capture_reasoning``).
@@ -114,6 +116,28 @@ class ThinkingConfig(BaseModel):
     budget_tokens: int | None = None
     level: Literal["low", "medium", "high"] | None = None
     capture_reasoning: bool = True
+
+
+# Claude models before 4.6, which refuse adaptive thinking and take a budget instead
+_THINKING_BUDGET_MODELS = (
+    "claude-3",
+    "claude-haiku-3",
+    "claude-haiku-4-5",
+    "claude-opus-4-0",
+    "claude-opus-4-1",
+    "claude-opus-4-2025",
+    "claude-opus-4-5",
+    "claude-opus-4@",
+    "claude-sonnet-4-0",
+    "claude-sonnet-4-2025",
+    "claude-sonnet-4-5",
+    "claude-sonnet-4@",
+)
+
+
+def takes_thinking_budget(model: str) -> bool:
+    """Whether a Claude model thinks against ``budget_tokens`` rather than adaptively."""
+    return any(fragment in model for fragment in _THINKING_BUDGET_MODELS)
 
 
 class Conversation(BaseModel):
@@ -799,19 +823,14 @@ class WorkflowDefinition(BaseModel):
 
     @model_validator(mode="after")
     def _validate_anthropic_thinking_budget(self) -> WorkflowDefinition:
-        """Refuse a Claude step without a thinking budget, or with no room above it."""
+        """Refuse a budget-only Claude step without a thinking budget, or no room above it."""
         for step in self.steps:
             thinking = step.thinking
-            if (
-                thinking is None
-                or not thinking.enabled
-                or "claude" not in (step.model or self.config.model)
-            ):
+            model = step.model or self.config.model
+            if thinking is None or not thinking.enabled or not takes_thinking_budget(model):
                 continue
             if thinking.budget_tokens is None:
-                raise ValueError(
-                    f"Step {step.id!r}: thinking on a Claude model needs budget_tokens"
-                )
+                raise ValueError(f"Step {step.id!r}: thinking on {model} needs budget_tokens")
             if step.max_tokens is not None and step.max_tokens <= thinking.budget_tokens:
                 raise ValueError(
                     f"Step {step.id!r}: max_tokens ({step.max_tokens}) must be above "

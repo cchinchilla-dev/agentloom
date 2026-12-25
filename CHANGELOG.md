@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Thinking on Claude (#291): Claude 4.6 and later models get adaptive thinking, which they need from 4.7 on, and return its summary; `budget_tokens` is required only on earlier models.
 - Gateway token limit (#286): reasoning tokens count against `max_tpm`, which a reply that reasoned on OpenAI or Google debited only by its visible tokens.
 - Structured output on Anthropic (#284): the reply is no longer prefilled with `{`, which Claude 4.6 and later models refuse with a 400 and which turns thinking off on earlier ones.
 

@@ -532,7 +532,7 @@ class TestProviderPropagation:
             [{"type": "thinking", "thinking": "hmm"}, {"type": "text", "text": "{}"}],
             thinking_config=ThinkingConfig(enabled=True, budget_tokens=1024),
         )
-        assert body["thinking"] == {"type": "enabled", "budget_tokens": 1024}
+        assert body["thinking"] == {"type": "adaptive", "display": "summarized"}
         assert body["messages"][-1]["role"] == "user"  # a prefill would turn thinking off
         assert response.reasoning_content == "hmm"
 
