@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-25
+
 ### Changed
 
 - Claude's thinking tokens (#286): reported as reasoning tokens, apart from the reply's, as for OpenAI and Google; cost and total are unchanged.
@@ -364,7 +366,8 @@ First public release.
 - **Pydantic v2** — validation and serialization worth the Rust compilation
   trade-off. Could revisit for truly minimal environments.
 
-[Unreleased]: https://github.com/cchinchilla-dev/agentloom/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/cchinchilla-dev/agentloom/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/cchinchilla-dev/agentloom/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/cchinchilla-dev/agentloom/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/cchinchilla-dev/agentloom/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/cchinchilla-dev/agentloom/compare/v0.4.0...v0.5.0
