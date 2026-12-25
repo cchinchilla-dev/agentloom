@@ -180,7 +180,7 @@ The `name` must match a registered tool. `agentloom run` registers the four [bui
 - **Tools and a `response_schema` can't share a step.** An [agent](agents.md) with an `output_schema` combines them.
 - **A step with tools doesn't stream:** its answer reaches the stream in one piece at the end.
 
-OpenAI, Anthropic, Google, Ollama and `generic_openai` all take tools; Ollama ignores `tool_choice`, and whether a local model calls tools depends on the model. A model calling a tool is the dynamic counterpart of a [`tool` step](tools-and-sandbox.md), where the workflow picks the tool.
+OpenAI, Anthropic, Google, Ollama and `generic_openai` all take tools; Ollama ignores `tool_choice`, and whether a local model calls tools depends on the model. Claude Fable 5.2 and 5.1, Mythos 5.2 and 5.1, Opus 5.6 and 5.5 and Sonnet 5.6 and 5.5 refuse `required` and a named tool, and so does any Claude model thinking with a `budget_tokens`: such a step fails before the request, and the gateway moves on to the next provider. A model calling a tool is the dynamic counterpart of a [`tool` step](tools-and-sandbox.md), where the workflow picks the tool.
 
 ## Structured output
 

@@ -112,7 +112,7 @@ Reaching `max_iterations` without a reply:
 With an `output_schema`, the reply is validated before it is accepted.
 
 - **Without tools,** the provider's structured output holds the reply to the schema, as on an LLM call. An invalid reply is asked for again, within the same `max_iterations`; if none validates, the step fails without a retry.
-- **With tools,** the agent replies by calling a `final_result` tool whose arguments follow the schema, and the model must call a tool on every call of the turn. Invalid arguments go back to the model as the tool's error, and a plain-text reply is sent back asking for the tool. The loop ends on the first valid `final_result`. No valid one within `max_iterations` fails the step, under either `on_max_iterations`. The conversation keeps the validated reply as JSON.
+- **With tools,** the agent replies by calling a `final_result` tool whose arguments follow the schema, and the model must call a tool on every call of the turn, except on the Claude models that [refuse a forced tool call](llm-calls.md#tool-calling), which may answer in text first. Invalid arguments go back to the model as the tool's error, and a plain-text reply is sent back asking for the tool. The loop ends on the first valid `final_result`. No valid one within `max_iterations` fails the step, under either `on_max_iterations`. The conversation keeps the validated reply as JSON.
 
 `final_result` is a reserved tool name in an agent with an `output_schema`, and the schema must describe an object.
 

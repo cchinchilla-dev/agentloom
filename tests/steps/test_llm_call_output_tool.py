@@ -6,7 +6,9 @@ import json
 from datetime import date
 from typing import Any
 
+import httpx
 import pytest
+import respx
 from pydantic import BaseModel, Field
 
 from agentloom.core.models import (
@@ -20,7 +22,9 @@ from agentloom.core.models import (
 from agentloom.core.results import StepResult, StepStatus
 from agentloom.core.state import StateManager
 from agentloom.exceptions import StepError
+from agentloom.providers.anthropic import AnthropicProvider
 from agentloom.providers.base import ProviderResponse, ToolCall
+from agentloom.providers.gateway import ProviderGateway
 from agentloom.steps._structured import OUTPUT_TOOL_REMINDER
 from agentloom.steps._tools import INVALID_ARGUMENTS
 from agentloom.steps.base import StepContext
@@ -124,7 +128,7 @@ def _step(*, iterations: int = 4, **fields: Any) -> StepDefinition:
 
 async def _run(
     step: StepDefinition,
-    gateway: _Gateway,
+    gateway: _Gateway | ProviderGateway,
     *,
     executor: LLMCallStep | None = None,
     state: dict[str, Any] | None = None,
@@ -407,6 +411,30 @@ class TestOutputTool:
         await _run(_step(tool_choice=choice), gateway)
 
         assert gateway.calls[0]["agentloom_tool_choice"] == choice
+
+    @respx.mock
+    async def test_an_output_tool_is_not_forced_on_claude_models_that_refuse_it(self) -> None:
+        usage = {"input_tokens": 5, "output_tokens": 3}
+        text = {"content": [{"type": "text", "text": "It is 5."}], "usage": usage}
+        reply = {
+            "content": [
+                {"type": "tool_use", "id": "t1", "name": "final_result", "input": {"total": 5}}
+            ],
+            "stop_reason": "tool_use",
+            "usage": usage,
+        }
+        route = respx.post("https://api.anthropic.com/v1/messages").mock(
+            side_effect=[httpx.Response(200, json=text), httpx.Response(200, json=reply)]
+        )
+        gateway = ProviderGateway()
+        gateway.register(AnthropicProvider(api_key="k"))
+        result, state, _ = await _run(_step(model="claude-sonnet-5-5"), gateway)
+
+        assert result.status == StepStatus.SUCCESS
+        assert await state.get("reply") == {"total": 5}
+        sent = [json.loads(call.request.content)["tool_choice"] for call in route.calls]
+        assert sent == [{"type": "auto"}, {"type": "auto"}]
+        await gateway.close()
 
     async def test_conversation_keeps_the_reply_as_json(self) -> None:
         gateway = _Gateway(_turn("", _final(1, total=5)))

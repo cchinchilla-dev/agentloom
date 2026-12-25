@@ -10,9 +10,10 @@ import httpx
 import pytest
 import respx
 
-from agentloom.core.models import ThinkingConfig
+from agentloom.core.models import ResponseSchema, ThinkingConfig, ToolDefinition
 from agentloom.exceptions import ProviderError, UnsupportedRequestError
 from agentloom.providers.anthropic import AnthropicProvider
+from agentloom.steps._structured import output_tool
 
 MOCK_RESPONSE = {
     "content": [{"type": "text", "text": "Hi there!"}],
@@ -638,6 +639,191 @@ class TestAdaptiveThinking:
         assert not route.called
         assert gateway._providers[0].circuit_breaker.failure_count == 0
         await gateway.close()
+
+
+_LOOKUP = ToolDefinition(name="lookup", description="Look a key up.", parameters={"type": "object"})
+_REPLY = output_tool(ResponseSchema(type="json_schema", schema={"type": "object"}), "s")
+_DECLARED_REPLY = ToolDefinition(name="final_result", description="A declared tool.")
+
+
+class TestForcedToolChoice:
+    """Some Claude models, and any thinking budget, refuse a forced ``tool_choice``."""
+
+    @pytest.mark.parametrize(
+        "model",
+        [
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
+            "claude-opus-5-5",
+            "claude-opus-5-6",
+            "claude-fable-5-1",
+            "claude-fable-5-2",
+            "claude-mythos-5-1",
+            "claude-mythos-5-2",
+            "us.anthropic.claude-sonnet-5-5-v1:0",
+            "claude-opus-5-6@20260801",
+        ],
+    )
+    def test_models_that_refuse_a_forced_choice(self, model: str) -> None:
+        from agentloom.providers.anthropic import refuses_forced_tool_choice
+
+        assert refuses_forced_tool_choice(model)
+
+    @pytest.mark.parametrize(
+        "model",
+        [
+            "claude-haiku-5-5",
+            "claude-opus-5",
+            "claude-sonnet-5",
+            "claude-fable-5-20260201",
+            "claude-mythos-5-20260101",
+            "claude-mythos-preview",
+            "claude-opus-4-8",
+            "claude-sonnet-5-50",
+        ],
+    )
+    def test_models_that_take_a_forced_choice(self, model: str) -> None:
+        from agentloom.providers.anthropic import refuses_forced_tool_choice
+
+        assert not refuses_forced_tool_choice(model)
+
+    @respx.mock
+    @pytest.mark.parametrize("stream", [False, True])
+    async def test_an_output_tool_is_not_forced_on_models_that_refuse_it(
+        self, stream: bool
+    ) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+            if not stream
+            else httpx.Response(200, content=b"")
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        kwargs: dict[str, Any] = {
+            "agentloom_tools": [_LOOKUP, _REPLY],
+            "agentloom_tool_choice": "required",
+        }
+        if stream:
+            [c async for c in await provider.stream(_HI, "claude-sonnet-5-5", **kwargs)]
+        else:
+            await provider.complete(_HI, "claude-sonnet-5-5", **kwargs)
+        assert json.loads(route.calls[0].request.content)["tool_choice"] == {"type": "auto"}
+        await provider.close()
+
+    @respx.mock
+    @pytest.mark.parametrize("stream", [False, True])
+    @pytest.mark.parametrize("choice", ["required", {"name": "lookup"}])
+    async def test_a_forced_tool_choice_on_models_that_refuse_it_is_unsupported(
+        self, choice: Any, stream: bool
+    ) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        call = provider.stream if stream else provider.complete
+        with pytest.raises(UnsupportedRequestError, match="refused on claude-sonnet-5-5"):
+            await call(
+                _HI,
+                "claude-sonnet-5-5",
+                agentloom_tools=[_LOOKUP],
+                agentloom_tool_choice=choice,
+            )
+        assert not route.called
+        await provider.close()
+
+    @respx.mock
+    @pytest.mark.parametrize("stream", [False, True])
+    @pytest.mark.parametrize("choice", ["required", {"name": "lookup"}])
+    async def test_a_declared_final_result_keeps_an_explicit_force_unsupported(
+        self, choice: Any, stream: bool
+    ) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        call = provider.stream if stream else provider.complete
+        with pytest.raises(UnsupportedRequestError, match="refused on claude-sonnet-5-5"):
+            await call(
+                _HI,
+                "claude-sonnet-5-5",
+                agentloom_tools=[_LOOKUP, _DECLARED_REPLY],
+                agentloom_tool_choice=choice,
+            )
+        assert not route.called
+        await provider.close()
+
+    @respx.mock
+    async def test_a_forced_tool_choice_with_a_thinking_budget_is_unsupported(self) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        with pytest.raises(UnsupportedRequestError, match="with a thinking budget"):
+            await provider.complete(
+                _HI,
+                "claude-sonnet-4-5",
+                agentloom_tools=[_LOOKUP],
+                agentloom_tool_choice="required",
+                thinking_config=ThinkingConfig(enabled=True, budget_tokens=2000),
+            )
+        assert not route.called
+        await provider.close()
+
+    @respx.mock
+    async def test_an_output_tool_with_a_thinking_budget_is_not_forced(self) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        await provider.complete(
+            _HI,
+            "claude-sonnet-4-5",
+            agentloom_tools=[_REPLY],
+            agentloom_tool_choice="required",
+            thinking_config=ThinkingConfig(enabled=True, budget_tokens=2000),
+        )
+        assert json.loads(route.calls[0].request.content)["tool_choice"] == {"type": "auto"}
+        await provider.close()
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("model", "thinking", "choice", "sent"),
+        [
+            ("claude-haiku-5-5", None, "required", {"type": "any"}),
+            ("claude-haiku-5-5", ThinkingConfig(enabled=True), "required", {"type": "any"}),
+            ("claude-opus-5", None, {"name": "lookup"}, {"type": "tool", "name": "lookup"}),
+            ("claude-fable-5-20260201", None, "required", {"type": "any"}),
+            ("claude-sonnet-5-5", None, "auto", {"type": "auto"}),
+        ],
+    )
+    async def test_other_models_keep_the_forced_choice(
+        self, model: str, thinking: ThinkingConfig | None, choice: Any, sent: dict[str, Any]
+    ) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        await provider.complete(
+            _HI,
+            model,
+            agentloom_tools=[_LOOKUP],
+            agentloom_tool_choice=choice,
+            thinking_config=thinking,
+        )
+        assert json.loads(route.calls[0].request.content)["tool_choice"] == sent
+        await provider.close()
+
+    @respx.mock
+    async def test_tool_choice_none_sends_no_tools(self) -> None:
+        route = respx.post(_ANTHROPIC_URL).mock(
+            return_value=httpx.Response(200, json=MOCK_RESPONSE)
+        )
+        provider = AnthropicProvider(api_key="dummy-key")
+        await provider.complete(
+            _HI, "claude-sonnet-5-5", agentloom_tools=[_LOOKUP], agentloom_tool_choice="none"
+        )
+        body = json.loads(route.calls[0].request.content)
+        assert "tools" not in body and "tool_choice" not in body
+        await provider.close()
 
 
 class TestSeed:
