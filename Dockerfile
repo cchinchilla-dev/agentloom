@@ -17,7 +17,7 @@
 # ============================================================
 
 # A FROM line pinned by digest, unlike COPY --from=<image>, is one Dependabot updates
-FROM ghcr.io/astral-sh/uv:0.11.1@sha256:fc93e9ecd7218e9ec8fba117af89348eef8fd2463c50c13347478769aaedd0ce AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # --------------- Stage 1: builder ---------------
 FROM python:3.14-slim AS builder
